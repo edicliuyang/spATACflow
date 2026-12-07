@@ -8,6 +8,7 @@ Scripts that support the method choices of spATACflow and produce the numbers an
 | `compare_fragments.py` | Does a fragment file contain the fragments that were simulated, and which read end is responsible for a difference? | a simulated run from reads | seconds |
 | `artifact_grid.py` | How well are depleted, enriched and partly failed channels, leakage and dropout detected, and how accurate is the estimated efficiency? | nothing, or real fragments with `--fragments --spots` | 1 min |
 | `screen_accuracy.py` | What does the artifact screen do to true and false spatially variable peaks? | nothing (`--simulate`) or a finished run with its truth | 1 min |
+| `lane_repair_accuracy.py` | How close does the optional lane repair bring failed, weak and partly failed lanes to the simulated depth, and do repaired spots carry the chromatin signal of their own domain? | nothing | 3 min |
 | `embedding_scaling.py` | Should LSI components be brought to unit variance before clustering? | nothing (`--simulate`) or finished runs | 1 min |
 | `spatial_test_calibration.py` | Are the p-values of Moran's I calibrated on sparse counts, and which neighbourhood radius gives power? | nothing | 1 min |
 | `pseudobulk_calibration.py` | Is the replicate-level comparison calibrated, and what is its power with two to four replicates? | nothing | seconds |

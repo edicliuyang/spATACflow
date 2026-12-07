@@ -9,7 +9,8 @@ One self-contained HTML file with four tabs:
     Spatial QC   per-spot maps (depth, TSS enrichment, FRiP, ...), spot status,
                  flags, the registered image with the spot grid
     Artifacts    channel efficiencies, depth residuals, shared-fragment
-                 enrichment and its decay with distance, correction factors
+                 enrichment and its decay with distance, correction factors,
+                 the optional lane repair (measured and repaired depth)
     Analysis     domains on the array and in the embedding, markers, spatially
                  variable peaks, motif activity
 
@@ -358,6 +359,81 @@ SHARING_LABELS = {
 }
 
 
+def _lane_repair(outs: Path) -> dict | None:
+    """The optional lane-repair step: what was filled and the depth of the
+    array before and after.  None when the step was not run."""
+    from spatacflow.artifacts import lane_repair as lr
+
+    report = lr.load_report(outs)
+    if not report:
+        return None
+    status = report.get("status", "")
+    message = str(report.get("message") or "")
+    out: dict = {"status": status, "current": bool(report.get("current")),
+                 "message": message[:1].upper() + message[1:],
+                 "note": str(report.get("note") or ""),
+                 "folder": lr.OUT_DIRNAME, "lanes": [], "outlines": []}
+    if lr.FRAGMENTS_FILE in (report.get("outputs") or {}):
+        out["file"] = f"{lr.OUT_DIRNAME}/{lr.FRAGMENTS_FILE}"
+    for lane in report.get("lanes") or []:
+        word = "Row" if lane.get("axis") == "row" else "Column"
+        stretch = lane.get("start") is not None
+        name = f"{word} {lane.get('index')}"
+        if stretch:
+            name += f", positions {lane['start']}–{lane['end']}"
+        if not lane.get("filled"):
+            treatment = "Not repaired"
+        else:
+            treatment = "Filled" if lane.get("need") == "dead" else "Topped up"
+        donors = ", ".join(f"{d['index']} ({d['weight']:.2f})" for d in lane.get("donors") or [])
+        out["lanes"].append({
+            "lane": name, "status": str(lane.get("status") or ""), "treatment": treatment,
+            "efficiency": lane.get("efficiency"), "observed": lane.get("observed_efficiency"),
+            "donors": f"{word.lower()}s {donors}" if donors else "",
+            "filled": lane.get("spots_imputed"), "topped_up": lane.get("spots_topped_up"),
+            "as_measured": (lane.get("spots_kept_measured") or 0) + (lane.get("spots_not_repaired") or 0),
+            "copied": lane.get("fragments_copied"),
+            "reason": str(lane.get("reason") or lane.get("note") or ""),
+        })
+        out["outlines"].append({"axis": lane.get("axis"), "index": lane.get("index"),
+                                "start": lane.get("start"), "end": lane.get("end"),
+                                "filled": bool(lane.get("filled"))})
+    if status != "repaired":
+        return out
+    out["tile"] = {
+        "label": "Lanes repaired",
+        "value": f"{fmt_int(report.get('lanes_repaired', 0))} of "
+                 f"{fmt_int(report.get('lanes_selected', 0))}",
+        "note": f"in an extra fragment file; {fmt_int(report.get('spots_imputed', 0))} spots "
+                f"filled, {fmt_int(report.get('spots_topped_up', 0))} topped up"}
+    if not out["current"]:
+        return out
+    # depth before and after on one scale; the tables describe the same array
+    spots = _table(outs / "artifacts" / lr.SPOT_TABLE)
+    table = _table(outs / lr.OUT_DIRNAME / lr.TABLE_FILE)
+    if (spots is None or table is None or "repaired_fragments" not in table.columns
+            or not {"barcode", "array_row", "array_col", "fragments"} <= set(spots.columns)):
+        return out
+    measured = spots["fragments"].to_numpy(dtype=float)
+    after = spots["barcode"].map(table.drop_duplicates("barcode").set_index("barcode")
+                                 ["repaired_fragments"]).to_numpy(dtype=float)
+    repaired = np.where(np.isfinite(after), after, measured)
+    shown = [np.where(v > 0, np.log10(np.maximum(v, 1)), np.nan) for v in (measured, repaired)]
+    finite = np.concatenate([s[np.isfinite(s)] for s in shown])
+    if len(finite) == 0:
+        return out
+    zmin, zmax = float(np.percentile(finite, 1)), float(np.percentile(finite, 99))
+    if zmax <= zmin:
+        zmin, zmax = float(finite.min()), float(finite.max()) or 1.0
+    out["maps"] = [
+        {"key": key, "label": label, "kind": "sequential", "transform": "log10", "digits": 0,
+         "zmin": zmin, "zmax": zmax, "z": _round(_grid(spots, z), 4).tolist(),
+         "raw": _round(_grid(spots, raw), 4).tolist()}
+        for key, label, z, raw in (("measured", "Measured fragments", shown[0], measured),
+                                   ("repaired", "Fragments after lane repair", shown[1], repaired))]
+    return out
+
+
 def _artifacts(outs: Path, qc: pd.DataFrame | None) -> dict:
     adir = outs / "artifacts"
     summary = _json(adir / "artifact_summary.json")
@@ -469,6 +545,11 @@ def _artifacts(outs: Path, qc: pd.DataFrame | None) -> dict:
                     "converged": mod.get("converged"), "spots_used": mod.get("spots_used"),
                     "method": co.get("method"), "note": co.get("note"),
                     "min_confidence": co.get("min_confidence")}
+    repair = _lane_repair(outs)
+    if repair:
+        out["lane_repair"] = repair
+        if repair.get("tile") and repair["current"]:
+            tiles.append(repair["tile"])
     return out
 
 

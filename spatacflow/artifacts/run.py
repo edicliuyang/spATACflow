@@ -19,7 +19,9 @@ Files written to the output directory
     spot_artifacts.tsv           everything per spot, the table spot QC reads
     artifact_summary.json
 
-Nothing here changes the fragment file.
+Nothing here changes the fragment file.  The optional lane repair
+(artifacts/lane_repair.py) is a stage of its own: it reads channel_qc.tsv and
+channel_efficiency.tsv and writes a separate, repaired fragment file.
 """
 from __future__ import annotations
 

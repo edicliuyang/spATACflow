@@ -34,6 +34,15 @@ def test_10x_preset_has_no_array_modules():
     assert cfg.whitelist is None                        # the 10x whitelist is not bundled
 
 
+def test_lane_repair_is_off_unless_asked_for():
+    a = build_config().artifact
+    assert a.lane_repair is False
+    assert a.lane_repair_fill == ["failed", "low", "partial"]
+    assert (a.lane_repair_max_gap, a.lane_repair_seed) == (3, 0)
+    a = build_config({"artifact": {"lane_repair": True, "lane_repair_fill": ["failed"]}}).artifact
+    assert a.lane_repair and a.lane_repair_fill == ["failed"]       # the 0.6.0 selection
+
+
 def test_layers_preset_then_file_then_overrides():
     data = {"chemistry": "10x_atac", "qc": {"min_fragments": 700, "min_tss": 3.0}}
     cfg = build_config(data, {"qc": {"min_fragments": 250}})
@@ -61,6 +70,8 @@ def test_geometry_pitch_and_fill():
     ({"geometry": {"spot_width_um": 50, "pitch_um": 20}}, "spot_width_um"),
     ({"spatial": {"orientation": "upside_down"}}, "orientation"),
     ({"artifact": {"method": "magic"}}, "method"),
+    ({"artifact": {"lane_repair_fill": ["dead"]}}, "lane_repair_fill"),
+    ({"artifact": {"lane_repair_max_gap": 0}}, "lane_repair_max_gap"),
 ])
 def test_invalid_settings_are_rejected(data, where):
     with pytest.raises(Exception) as err:

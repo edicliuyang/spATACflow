@@ -9,7 +9,7 @@ stage is started, logged, recorded and resumed.
     count       barcodes, align, fragments, saturation
     spatial     layout, tissue, nuclei, tissue_fragments
     qc          layout, tissue_fragments, qc_metrics, qc_flags
-    artifact    layout, artifact
+    artifact    layout, artifact, lane_repair
     analyze     layout, tissue_fragments, qc_metrics, peaks, qc_flags, matrices,
                 analysis, tracks, domain_peaks
     report      metrics, report
@@ -17,7 +17,10 @@ stage is started, logged, recorded and resumed.
 
 A stage is left out when the configuration has no use for it (no image: no
 tissue stage; 10x chemistry: no layout, tissue or artifact stage; an existing
-fragment file: no barcode, alignment or fragment stage).
+fragment file: no barcode, alignment or fragment stage; lane repair not asked
+for: no lane_repair stage).  lane_repair writes an extra fragment file that no
+other stage reads, so it comes last before the report: starting a run again
+from it repeats nothing else.
 
 Files two stages would both write are avoided on purpose: resume compares the
 outputs a stage recorded with what is on disk, so a later stage that rewrote
@@ -44,13 +47,13 @@ SHORTEST_ALIGNABLE = 18           # below this a read has no room for a seed
 
 STAGE_ORDER = ["barcodes", "align", "fragments", "layout", "tissue", "nuclei", "saturation",
                "tissue_fragments", "qc_metrics", "artifact", "peaks", "qc_flags", "matrices",
-               "analysis", "tracks", "domain_peaks", "metrics", "report"]
+               "analysis", "tracks", "domain_peaks", "lane_repair", "metrics", "report"]
 
 COMMANDS = {
     "count": ["barcodes", "align", "fragments", "saturation"],
     "spatial": ["layout", "tissue", "nuclei", "tissue_fragments"],
     "qc": ["layout", "tissue_fragments", "qc_metrics", "qc_flags"],
-    "artifact": ["layout", "artifact"],
+    "artifact": ["layout", "artifact", "lane_repair"],
     "analyze": ["layout", "tissue_fragments", "qc_metrics", "peaks", "qc_flags", "matrices",
                 "analysis", "tracks", "domain_peaks"],
     "report": ["metrics", "report"],
@@ -74,6 +77,7 @@ NEEDS = {
     "analysis": ["matrices"],
     "tracks": ["analysis", "qc_flags"],
     "domain_peaks": ["analysis"],
+    "lane_repair": ["artifact"],
     "report": ["metrics"],
 }
 
@@ -652,6 +656,30 @@ def make_artifact_stage(options: Options):
     return st_artifact
 
 
+def st_lane_repair(ctx: StageContext) -> None:
+    """Optional: an extra fragment file with failed and weak channels filled."""
+    from .artifacts import lane_repair as lr
+    from .utils.spots import has_tissue_calls
+
+    cfg, paths, a = ctx.cfg, ctx.paths, ctx.cfg.artifact
+    tissue = None
+    spots = spot_table(cfg, paths)
+    if spots is not None and has_tissue_calls(spots):
+        tissue = set(spots.loc[spots["in_tissue"] > 0, "barcode"])
+    try:
+        report = lr.run(paths.artifacts, fragments_path(cfg, paths), paths.lane_repair,
+                        tissue=tissue, fill=a.lane_repair_fill, max_gap=a.lane_repair_max_gap,
+                        seed=a.lane_repair_seed, threads=ctx.threads, log=ctx.info)
+    except (ValueError, OSError) as exc:
+        raise StageError(str(exc)) from exc
+    # The files written depend on what was found, so they are added here: resume
+    # then notices when one of them is removed or replaced.
+    for name in report.get("outputs") or {}:
+        ctx.stage.outputs.append(paths.lane_repair / name)
+    ctx.info("the measured fragment files are unchanged; the repaired files are in "
+             "lane_repair/ and no other stage reads them")
+
+
 # ── Module 5: features ────────────────────────────────────────────────────────
 
 def _peak_settings(cfg, sizes: dict) -> dict:
@@ -980,7 +1008,10 @@ def define(cfg, options: Optional[Options] = None) -> dict:
                   + spot_files,
                   outputs=[paths.artifacts / "spot_artifacts.tsv",
                            paths.artifacts / "artifact_summary.json"],
-                  params={"artifact": _dump(art), "bc2_len": cfg.barcode.bc2_len},
+                  # lane repair has its own stage: its settings must not make this one stale
+                  params={"artifact": {k: v for k, v in _dump(art).items()
+                                       if not k.startswith("lane_repair")},
+                          "bc2_len": cfg.barcode.bc2_len},
                   group="artifact"))
 
     peak_params = {k: getattr(an, k) for k in ("peak_caller", "peak_input", "peak_qvalue",
@@ -1032,6 +1063,20 @@ def define(cfg, options: Optional[Options] = None) -> dict:
                   params=peak_params | {"refined": an.spatial_refine},
                   optional=True, group="features"))
 
+    if spatial and art.lane_repair and art.detect_channels:
+        from .artifacts.lane_repair import MODULE_VERSION as lane_rule
+        add(Stage("lane_repair", "lane repair (extra fragment file)",
+                  st_lane_repair, inputs=[src],
+                  # the channel tables are optional here: without them the stage
+                  # reports that there was nothing to repair from
+                  optional_inputs=[paths.artifacts / "channel_qc.tsv",
+                                   paths.artifacts / "channel_efficiency.tsv"] + spot_files,
+                  outputs=[paths.lane_repair / "lane_repair.json"],
+                  params={"fill": sorted(art.lane_repair_fill),
+                          "max_gap": art.lane_repair_max_gap, "seed": art.lane_repair_seed,
+                          "rule": lane_rule},
+                  optional=True, group="artifact"))
+
     add(Stage("metrics", "run metrics and alerts", st_metrics,
               outputs=[paths.outs / "summary_metrics.json", paths.outs / "alarms.json"],
               always=True, group="report"))
@@ -1071,6 +1116,10 @@ def check_command(cfg, command: str, stages: list[Stage]) -> None:
     if command == "artifact" and "artifact" not in ids:
         raise StageError("the artifact module needs a spatial chemistry with at least one of "
                          "artifact.detect_channels / detect_stripes / detect_leakage on")
+    if cfg.artifact.lane_repair and command in ("run", "artifact") and "lane_repair" not in ids:
+        raise StageError("artifact.lane_repair needs a spatial chemistry and "
+                         "artifact.detect_channels: it repairs the lanes the channel test "
+                         "calls failed, low or partial")
     if command in ("run", "qc", "artifact", "analyze") and "barcodes" not in ids:
         src = fragments_path(cfg, paths)
         if not src.exists():

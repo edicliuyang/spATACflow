@@ -2,7 +2,7 @@
 
 In a DBiT-style array every spot is the crossing of a row channel and a column channel. A channel that delivers less barcode, leaks, or is blocked along part of its length changes every spot on it, and the result is a stripe that looks like spatial structure. Module 4 (`spatacflow artifact`, stage `artifact`) measures these effects. It works on the fragments per spot and on exact fragment coordinates, and it never changes the fragment file.
 
-Settings are in the `artifact` section; outputs are in `outs/artifacts/`.
+Settings are in the `artifact` section; outputs are in `outs/artifacts/`. The optional lane repair (4.5) writes a second, repaired fragment file to `outs/lane_repair/`.
 
 ## 4.1 Channel efficiency
 
@@ -54,7 +54,7 @@ What is done with the estimates:
 - An effect is applied only when its confidence reaches `artifact.min_confidence` (0.95) and the fold change is large enough.
 - A channel with very low efficiency is **masked**, not corrected: dividing by 0.05 does not bring back fragments that were never captured.
 - The correction is a **size factor per spot**, the product of the efficiencies of its row and column, in `correction_factors.tsv` with `adjusted_fragments = fragments / size_factor`. The matrices keep the measured integer counts and carry the factor as a column.
-- No fragment is created, moved or removed. Spots of failed channels are not filled in.
+- The correction creates, moves and removes no fragment, and it does not fill the spots of failed channels. Filling them is a separate, optional step that writes its own file (4.5).
 
 `artifact.method: robust` takes the factors from the two-sided median estimator of 4.1 instead of the model.
 
@@ -72,7 +72,68 @@ What is done with the estimates:
 
   Nothing is deleted. A real structure that is a band along one axis is also `anisotropic`, so a marked feature needs a look, not removal.
 
-## 4.5 Simulation
+## 4.5 Lane repair (optional)
+
+A failed channel leaves a row or column of the array without fragments, and a weak one leaves it with too few. Lane repair writes a second fragment file in which the spots of such lanes carry fragments copied from the spots beside them. It is off by default:
+
+```bash
+spatacflow artifact --outdir results/S1 --lane-repair        # an existing run
+spatacflow run --config S1.yaml --set artifact.lane_repair=true
+```
+
+The measured files are never changed. The repaired file is an extra output in `outs/lane_repair/`, and no other stage reads it: QC, peaks, matrices, domains and tests of the run use measured fragments, with or without lane repair.
+
+**Which lanes.** The calls of the channel test (4.1, `channel_qc.tsv`) decide:
+
+| Status | What lane repair does |
+|---|---|
+| `failed` | every spot of the lane is **filled** |
+| `low` | every spot is **topped up**; filled instead when the lane delivers under 10% of its donor lanes |
+| `partial`, depleted stretch | only the spots of the stretch: filled when the stretch delivers under 10%, topped up otherwise |
+| `ok` | nothing; the lane can give fragments |
+| `high`, `unresolved`, `insufficient`, `partial` with an enriched stretch | left as measured, and never used as a donor |
+
+`artifact.lane_repair_fill` selects the classes (default `[failed, low, partial]`). `[failed]` is the selection of version 0.6.0.
+
+**Where the fragments come from.** The donors of a lane are the nearest lane on each side that has status `ok` and an efficiency estimate between 0.67 and 1.5. Both must exist, with at most `artifact.lane_repair_max_gap` (3) lanes between them; a lane at the edge of the array is therefore not repaired. A spot takes fragments from the spot at its own position in each donor lane, with weights that fall linearly with distance. Where two repaired lanes cross, the four corner spots are used. With tissue calls, a donor spot on the other side of the tissue edge is left out.
+
+**How much a spot gets.**
+
+- A **filled** spot is imputed entirely: each donor fragment is copied with the probability of its weight, and the few fragments the spot had are left out of the repaired file. A spot of a failed lane that still has real depth keeps its own fragments instead.
+- A **topped-up** spot keeps all its own fragments, and copies are added. The spot is raised to the smaller of two estimates of its full depth: its own depth divided by the efficiency of the lane, and the depth interpolated from its neighbours. A spot that is already as deep as its neighbours gets nothing.
+- The efficiency of a weak lane is the estimate of the channel test, or the lane's median depth relative to its donor lanes when that is smaller. A weak lane that delivers under 10% of its donor lanes is filled like a failed one.
+- The draw of the copies is fixed by `artifact.lane_repair_seed`, so a rerun gives the same file.
+
+**Outputs** (`outs/lane_repair/`):
+
+| File | Contents |
+|---|---|
+| `fragments_repaired.tsv.gz` (+ `.tbi`) | all fragments with the selected lanes repaired; sorted and indexed like the measured file |
+| `fragments_tissue_repaired.tsv.gz` (+ `.tbi`) | the same for spots under tissue, when there are tissue calls |
+| `lane_repair.tsv` | one line per spot of a selected lane: `status` (`imputed`, `topped_up`, `kept_measured`, `not_repaired`), donors and weights, measured, copied and repaired fragments, and the reason when nothing was done |
+| `lane_repair.json` | lanes, donors, totals and settings |
+| `lane_repair.png` | measured depth next to repaired depth |
+
+The Artifacts tab of the report shows the same maps and the table of lanes.
+
+**Using the repaired file.** A filled spot is not a measurement. Its fragments are copies of its neighbours' fragments, so it resembles them by construction, and at a border between two domains it carries a mixture of both. The file is meant for maps and tracks without stripes. For an analysis on repaired data, start a second run from it in another directory and state in every result which lanes were imputed (`lane_repair.tsv` lists the spots):
+
+```bash
+spatacflow run --config S1.yaml --outdir results/S1_repaired \
+    --fragments results/S1/outs/lane_repair/fragments_repaired.tsv.gz \
+    --positions results/S1/outs/spatial/tissue_positions.csv
+```
+
+`--positions` gives the second run the tissue calls of the first one; leave it out when the run file already names a positions table.
+
+**Limits.**
+
+- A lane without a usable lane on both sides within reach is not repaired. This includes lanes at the array edge and bands of failed lanes wider than `lane_repair_max_gap`.
+- Only lanes the channel test calls are repaired, and the test is cautious: a lane is `low` only when its efficiency is below 0.67 with about 95% confidence and its two sides agree. In the benchmark below it called every failed lane away from the tissue edge and about half of the lanes that had lost 55% of their fragments.
+- Over-loaded lanes (`high`) are not changed: lane repair adds fragments and does not thin a lane.
+- Copies are exact duplicates of fragments in neighbouring spots. In the repaired file, fragment sharing between a repaired spot and its donors is therefore high and says nothing about leakage: a second run on the repaired file no longer reports the repaired channels, and it flags most repaired spots and many of their donors `CONTAMINATION` (the flag is reported and does not exclude a spot by default).
+
+## 4.6 Simulation
 
 `spatacflow simulate` writes a synthetic array with known domains, domain marker peaks and realistic depth, and can inject artifacts:
 
@@ -108,3 +169,16 @@ Values are means of channels found per run. No uninjected channel was called in 
 These numbers come from simulations. The thresholds of this module and the alert levels in `spatacflow/qc/metrics_registry.csv` are starting values and have not been calibrated on chips with known defects.
 
 `python benchmarks/screen_accuracy.py --simulate <dir>` measures the screen of spatially variable peaks: on a simulated array with two depleted channels, one enriched channel and 3% leakage, 46 peaks that are not domain markers were called spatially variable; the screen marked 29 of them and left 17, and it also marked 98 of 813 true marker peaks. On the same array without artifacts it marked 49 of 901 marker peaks. The screen therefore costs 5 to 12% of true spatial peaks, which is why it marks and does not remove.
+
+`python benchmarks/lane_repair_accuracy.py --work <dir>` measures lane repair against known truth. Sixteen 30 × 30 arrays with four domains and about 2,000 fragments per spot were simulated, four for each kind of damage, and repaired with the default settings. Only spots under tissue are scored. Depth is given relative to the fragments the spot had before the damage was injected, as the median with the 5th and 95th percentiles.
+
+| Injected | Lanes repaired | Spots | Depth measured | Depth after repair | Within 1.5-fold of the truth |
+|---|---|---|---|---|---|
+| failed lanes, 3% left | 11 of 12 | 264 filled | 0.04 | 1.01 (0.56–1.55) | 85% |
+| weak lanes, 25% left | 10 of 12 | 232 topped up | 0.32 | 0.95 (0.58–1.09) | 91% |
+| weak lanes, 45% left | 6 of 12 | 150 topped up | 0.54 | 0.97 (0.61–1.06) | 92% |
+| 20% left on 40% of a lane | 4 of 8 | 41 topped up | 0.26 | 0.93 (0.54–1.12) | 88% |
+
+Lanes that were not repaired were not called by the channel test and stayed as measured; one of them was a failed lane next to the tissue edge. No lane without injected damage was selected. In the last scenario three healthy spots next to a damaged stretch were topped up as well, to between 1.03 and 1.27 times their true depth.
+
+The chromatin signal of a repaired spot was measured as the share of its marker-peak fragments that lie in the marker peaks of its own domain. Untouched spots gave 0.65. Filled spots whose donors lie in the same domain gave 0.66, and filled spots with a donor in another domain gave 0.41, as expected for a mixture. Topped-up spots gave 0.65 to 0.66 inside a domain and 0.47 to 0.55 at a border.

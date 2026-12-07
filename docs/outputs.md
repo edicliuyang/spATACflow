@@ -17,7 +17,7 @@ Which files exist depends on where the run started: the Module 1 files need read
 | File | Contents |
 |---|---|
 | `web_summary.html` | interactive report, one self-contained file |
-| `summary_metrics.json` | run-level metrics |
+| `summary_metrics.json` | run-level metrics; with lane repair also `lane_repair_lanes_repaired`, `lane_repair_lanes_not_repaired`, `lane_repair_spots_filled`, `lane_repair_spots_topped_up` and `lane_repair_copied_fraction` (numbers only, no alert levels) |
 | `alarms.json` | each metric with its level (`OK`, `WARN`, `ERROR`, `MISSING` when it could not be computed, `NA` when it does not apply) and a message; thresholds are in `spatacflow/qc/metrics_registry.csv` |
 | `run_info.json` | sample, chemistry, version, reference, array geometry, inputs, and every stage with its status and duration |
 | `plots/` | `qc_overview.png`, `spatial_qc.png`, `artifacts.png`, `domains.png` |
@@ -78,6 +78,16 @@ Which files exist depends on where the run started: the Module 1 files need read
 | `artifacts/correction_factors.tsv` | per spot: `size_factor`, `masked`, `adjusted_fragments` |
 | `artifacts/spot_artifacts.tsv` | per spot, all of the above and `channel_artifact` |
 | `artifacts/channel_artifact_map.png` | array maps of depth, residuals and factors |
+
+With `artifact.lane_repair: true` (off by default; see [artifacts.md](artifacts.md#45-lane-repair-optional)) the run also has `lane_repair/`. No other stage reads these files.
+
+| File | Contents |
+|---|---|
+| `lane_repair/fragments_repaired.tsv.gz` (+ `.tbi`) | all fragments, with failed lanes filled and weak lanes topped up with fragments copied from neighbouring lanes. Same columns and sort order as `fragments.tsv.gz`. Not written when no lane could be repaired |
+| `lane_repair/fragments_tissue_repaired.tsv.gz` (+ `.tbi`) | the same for spots under tissue; written when there are tissue calls |
+| `lane_repair/lane_repair.tsv` | one row per spot of a selected lane: `barcode`, `array_row`, `array_col`, `lane`, `status` (`imputed`, `topped_up`, `kept_measured`, `not_repaired`), `reason`, `donors` (barcode:weight), `fill_fraction` (copied share of the interpolated depth), `lane_fill_fraction`, `in_tissue`, `donor_across_tissue_edge`, `measured_fragments`, `expected_fragments` (interpolated from the donors), `copied_fragments`, `skipped_copies`, `repaired_fragments` |
+| `lane_repair/lane_repair.json` | status, the selected lanes with their donors, totals, settings, and the note that repaired spots are imputed |
+| `lane_repair/lane_repair.png` | measured depth next to repaired depth |
 
 ## Module 5: features
 

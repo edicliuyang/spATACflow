@@ -83,6 +83,13 @@ artifact:
   method: nb                     # nb (row + column + smooth surface) | robust (median channels)
   min_confidence: 0.95           # needed to apply a channel factor
   leakage_max_spots_per_site: 20
+  lane_repair: false             # true: also write outs/lane_repair/, a second fragment file in
+                                 # which failed channels are filled and weak ones topped up with
+                                 # fragments copied from the neighbouring lanes. Imputed data:
+                                 # the measured files and every statistic of the run are unaffected
+  lane_repair_fill: [failed, low, partial]   # lane classes to repair; [failed] is the 0.6.0 rule
+  lane_repair_max_gap: 3         # most lanes between the two donor lanes
+  lane_repair_seed: 0            # of the draw of copied fragments
 
 analysis:
   peak_caller: macs3             # macs3 | builtin | none (with input.peaks)

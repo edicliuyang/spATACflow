@@ -231,6 +231,15 @@ class ArtifactConfig(_Section):
     smooth_knots: int = Field(6, ge=3)                   # per axis, for the smooth spatial term
     ridge: float = Field(1.0, ge=0)                      # penalty on channel effects
     min_confidence: float = Field(0.95, ge=0, le=1)      # to apply a channel effect
+    # Lane repair (optional): an extra fragment file, outs/lane_repair/, in which
+    # failed channels are filled and weak ones topped up with fragments copied
+    # from the neighbouring lanes.  The measured files and every statistic of
+    # the run are unaffected.  [failed] alone is the selection of version 0.6.0.
+    lane_repair: bool = False
+    lane_repair_fill: list[Literal["failed", "low", "partial"]] = Field(
+        default_factory=lambda: ["failed", "low", "partial"])
+    lane_repair_max_gap: int = Field(3, ge=1)            # lanes between the two donor lanes
+    lane_repair_seed: int = 0                            # of the draw of copied fragments
 
 
 class AnalysisConfig(_Section):
@@ -356,6 +365,7 @@ class RunPaths:
         self.spatial = self.outs / "spatial"
         self.qc = self.outs / "qc"
         self.artifacts = self.outs / "artifacts"
+        self.lane_repair = self.outs / "lane_repair"
         self.features = self.outs / "features"
         self.analysis = self.outs / "analysis"
         self.logs = self.root / "logs"

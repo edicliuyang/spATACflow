@@ -306,17 +306,23 @@ def artifact(config: ConfigOpt = None, sets: SetOpt = None, sample_id: SampleOpt
                  "(default: the run's qc/spot_metrics.tsv).")] = None,
              method: Annotated[Optional[str], typer.Option(
                  help="nb (penalised negative binomial) or robust (median channels).")] = None,
+             lane_repair: Annotated[Optional[bool], typer.Option(
+                 "--lane-repair/--no-lane-repair",
+                 help="Also write outs/lane_repair/: a second fragment file in which failed "
+                 "channels are filled and weak ones topped up from the neighbouring lanes "
+                 "(default: artifact.lane_repair, off).")] = None,
              outdir: OutdirOpt = None, threads: ThreadsOpt = None, resume: ResumeOpt = None,
              force: ForceOpt = None, dry_run: DryOpt = False,
              skip_preflight: NoCheckOpt = False):
-    """Module 4. Channel efficiency, stripes, leakage; the fragment file is never changed."""
+    """Module 4. Channel efficiency, stripes, leakage; the measured fragment file is never changed."""
     from .pipeline import Options
 
     if qc_table is not None and not qc_table.is_file():
         _fail(f"--qc: file not found: {qc_table}")
     cfg, source = make_config(config, sets, outdir=outdir, sample_id=sample_id, threads=threads,
                               fragments=fragments, positions=positions, whitelist=whitelist,
-                              layout=layout, sections={"artifact": {"method": method}})
+                              layout=layout, sections={"artifact": {"method": method,
+                                                                    "lane_repair": lane_repair}})
     execute("artifact", cfg, source,
             options=Options(qc_table=str(qc_table.resolve()) if qc_table else None),
             resume=resume, force=force, dry_run=dry_run, skip_preflight=skip_preflight)

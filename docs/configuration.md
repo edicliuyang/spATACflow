@@ -26,7 +26,7 @@ Unknown keys and values out of range are errors that name the setting; nothing i
 | `alignment` | `min_mapq`, `tn5_shift`, `retain_duplicate_counts`, `max_insert_size` |
 | `spatial` | image `orientation`, `registration` (mode, model, landmark file), tissue-call thresholds, `nuclei`, manual `overrides` |
 | `qc` | flag thresholds and `exclude_flags` |
-| `artifact` | which detections run, `correction`, `method`, `min_confidence` |
+| `artifact` | which detections run, `correction`, `method`, `min_confidence`, and the optional `lane_repair` |
 | `analysis` | peak calling, counting, matrices, clustering, domains, spatial test, motifs, signatures |
 | `execution` | `outdir`, `threads`, `resume`, `keep_intermediate` |
 
@@ -70,6 +70,25 @@ Manual tissue calls: `spatial.overrides` names a CSV `row,col,action` with `add`
 ```bash
 spatacflow qc --outdir results/S1 --min-fragments 500 --set qc.exclude_flags="[MISSING, OFF_TISSUE, LOW_DEPTH, CHANNEL_ARTIFACT]"
 ```
+
+## Lane repair
+
+Off by default. When it is on, the run also writes `outs/lane_repair/` with a second fragment file in which failed channels are filled and weak channels are topped up with fragments copied from neighbouring lanes. The measured files and every other result of the run stay as they are. The rule and its limits are described in [artifacts.md](artifacts.md#45-lane-repair-optional).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `artifact.lane_repair` | `false` | write the repaired file; needs `artifact.detect_channels` and an array |
+| `artifact.lane_repair_fill` | `[failed, low, partial]` | channel statuses that are repaired; `[failed]` fills failed lanes only, as version 0.6.0 did |
+| `artifact.lane_repair_max_gap` | 3 | most lanes between the two donor lanes; wider bands are not repaired |
+| `artifact.lane_repair_seed` | 0 | seed of the draw of copied fragments |
+
+```bash
+spatacflow artifact --outdir results/S1 --lane-repair       # add it to a finished run
+spatacflow report   --outdir results/S1                     # then refresh the report
+spatacflow run --config S1.yaml --set artifact.lane_repair=true
+```
+
+Changing one of these settings redoes the repair only. `--no-lane-repair` switches the step off again; files already in `outs/lane_repair/` are not deleted.
 
 ## Analysis settings worth knowing
 

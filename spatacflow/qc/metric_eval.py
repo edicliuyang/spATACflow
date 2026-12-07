@@ -143,6 +143,18 @@ def collect_metrics(outs: str | Path) -> dict:
         _put(m, "channels_corrected", co.get("channels_corrected"))
         _put(m, "channels_masked", co.get("channels_masked"))
 
+    # The optional lane repair: recorded when it was run and still describes the
+    # channel calls.  No registry rows, so a run without it reports nothing missing.
+    from spatacflow.artifacts import lane_repair
+
+    rep = lane_repair.load_report(outs) or {}
+    if rep.get("status") == "repaired" and rep.get("current"):
+        _put(m, "lane_repair_lanes_repaired", rep.get("lanes_repaired"))
+        _put(m, "lane_repair_lanes_not_repaired", rep.get("lanes_not_repaired"))
+        _put(m, "lane_repair_spots_filled", rep.get("spots_imputed"))
+        _put(m, "lane_repair_spots_topped_up", rep.get("spots_topped_up"))
+        _put(m, "lane_repair_copied_fraction", rep.get("copied_fraction"))
+
     reg = _load(outs / "spatial" / "registration.json")
     if reg:
         _put(m, "registration_rmse_px", reg.get("rmse_px"))

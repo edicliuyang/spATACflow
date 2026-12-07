@@ -25,7 +25,13 @@ File names that mean the same thing are unchanged: `fragments.tsv.gz`, `fragment
 - **Tissue detection** fills regions enclosed by tissue. Switch this off with `spatial.tissue_flags: "--no-fill-interior"` to reproduce 0.6.0.
 - **Image registration** can use landmarks or look for the channel pattern; `cropped`, the only mode of 0.6.0, remains the default.
 - **Channel correction** by default comes from a negative-binomial model with a smooth spatial term. `artifact.method: robust` uses the two-sided median estimator of 0.6.0. The channel statuses of 0.6.0 are still reported.
-- **Lane repair is not part of 1.0.** Version 0.6.0 wrote an extra fragment file in which the spots of dead channels were filled with fragments copied from neighbouring lanes. Version 1.0 reports failed channels, masks their spots and stores correction factors, and it does not create fragments. A repaired file can still be made by processing the sample with 0.6.0.
+- **Lane repair is off by default.** In 0.6.0 a run with a dead channel wrote, unless `--lane-repair off` was given, an extra fragment file in which the spots of that channel were filled with fragments copied from neighbouring lanes. Version 1.0 writes it only with `artifact.lane_repair: true` (or `spatacflow artifact --lane-repair`), to `outs/lane_repair/`. As before, the measured files and all statistics of the run are untouched. The rule differs ([artifacts.md](artifacts.md#45-lane-repair-optional)):
+  - weak channels (`low`) and the depleted stretch of partly failed channels are topped up, in addition to failed channels being filled. `artifact.lane_repair_fill: [failed]` gives the 0.6.0 selection;
+  - a donor lane must have status `ok` and an efficiency estimate between 0.67 and 1.5;
+  - with tissue calls, a donor spot on the other side of the tissue edge is not used. In 0.6.0 such a spot got the mean of both donors, so the repaired file did not depend on the image; now it does;
+  - the table of repaired spots is `lane_repair.tsv` (it was `lane_repair.csv`) and has the new status `topped_up`.
+
+  A repaired file of 1.0 is therefore not identical to one of 0.6.0 for the same sample.
 
 ## New in 1.0
 

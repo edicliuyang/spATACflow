@@ -19,7 +19,8 @@ def cfg_for(tmp_path, **sections):
 
 def test_reads_with_an_image_run_every_module(tmp_path):
     cfg = cfg_for(tmp_path, input={"r1": "R1.fq.gz", "r2": "R2.fq.gz", "image": "t.tif"},
-                  spatial={"nuclei": "classical"}, analysis={"domain_peaks": True})
+                  spatial={"nuclei": "classical"}, analysis={"domain_peaks": True},
+                  artifact={"lane_repair": True})
     assert ids(cfg) == pipeline.STAGE_ORDER
     assert ids(cfg, "count") == ["barcodes", "align", "fragments", "saturation"]
     assert ids(cfg, "spatial") == ["layout", "tissue", "nuclei", "tissue_fragments"]
@@ -29,7 +30,7 @@ def test_reads_with_an_image_run_every_module(tmp_path):
 def test_defaults_leave_out_optional_stages(tmp_path):
     cfg = cfg_for(tmp_path, input={"r1": "R1.fq.gz", "r2": "R2.fq.gz", "image": "t.tif"})
     got = ids(cfg)
-    assert "nuclei" not in got and "domain_peaks" not in got
+    assert "nuclei" not in got and "domain_peaks" not in got and "lane_repair" not in got
     assert "tracks" in got
     assert "tracks" not in ids(cfg_for(tmp_path, input={"fragments": "f.tsv.gz"},
                                        analysis={"tracks": False}))
@@ -62,6 +63,40 @@ def test_artifact_stage_follows_its_switches(tmp_path):
     assert "artifact" not in ids(cfg)
     with pytest.raises(StageError, match="artifact module"):
         pipeline.check_command(cfg, "artifact", pipeline.build(cfg, "artifact"))
+
+
+def test_lane_repair_is_a_stage_of_its_own(tmp_path):
+    on = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"}, artifact={"lane_repair": True})
+    assert ids(on, "artifact") == ["layout", "artifact", "lane_repair"]
+    got = ids(on)
+    # nothing reads the repaired file, so it comes last before the report: starting
+    # again from it repeats neither peaks nor analysis
+    assert got.index("lane_repair") == got.index("metrics") - 1
+    by_id = {s.id: s for s in pipeline.build(on)}
+    assert by_id["lane_repair"].optional and by_id["lane_repair"].needs == ["artifact"]
+    assert by_id["lane_repair"].params["fill"] == ["failed", "low", "partial"]
+
+    # its settings are not settings of the artifact stage: switching repair on or
+    # changing its seed must not make detection and everything after it stale
+    off = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"})
+    other = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"},
+                    artifact={"lane_repair": True, "lane_repair_seed": 7,
+                              "lane_repair_fill": ["failed"]})
+    art = [{s.id: s for s in pipeline.build(c)}["artifact"].params for c in (off, on, other)]
+    assert art[0] == art[1] == art[2]
+    assert not any(k.startswith("lane_repair") for k in art[0]["artifact"])
+    assert {s.id: s for s in pipeline.build(other)}["lane_repair"].params != \
+        by_id["lane_repair"].params
+
+    # it repairs what the channel test found: without that test there is no stage
+    for bad in ({"detect_channels": False, "lane_repair": True},):
+        cfg = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"}, artifact=bad)
+        assert "lane_repair" not in ids(cfg)
+        with pytest.raises(StageError, match="lane_repair needs"):
+            pipeline.check_command(cfg, "artifact", pipeline.build(cfg, "artifact"))
+    tenx = cfg_for(tmp_path, chemistry="10x_atac", input={"fragments": "f.tsv.gz"},
+                   artifact={"lane_repair": True})
+    assert "lane_repair" not in ids(tenx)
 
 
 def test_order_and_dependencies(tmp_path):

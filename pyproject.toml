@@ -1,0 +1,79 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spatacflow"
+dynamic = ["version"]
+description = "A modular, end-to-end spatial ATAC-seq workflow: reads to fragments, spatial QC, artifact detection, domains and an interactive report."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "The spATACflow authors" }]
+keywords = ["spatial ATAC-seq", "DBiT-seq", "chromatin accessibility", "bioinformatics"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+
+# The command line, the configuration and the workflow engine need only these.
+# Everything a module needs beyond them is imported when that module runs and is
+# listed in the extras below, so `spatacflow qc` on an existing fragment file
+# does not require an image library or a clustering package.
+dependencies = [
+    "typer>=0.9",
+    "pydantic>=2",
+    "pyyaml",
+    "numpy",
+    "scipy",
+    "pandas",
+]
+
+[project.optional-dependencies]
+# Module 1: reading the BAM that chromap writes
+preprocessing = ["pysam"]
+# Module 2: registration, tissue detection, overlays
+image = ["opencv-python-headless", "scikit-image", "matplotlib"]
+# Modules 5-6: matrices, reduction, domains
+analysis = ["scikit-learn", "anndata", "h5py", "python-igraph", "leidenalg", "umap-learn"]
+# Module 7: optional batch correction
+integration = ["harmonypy"]
+# BigWig tracks
+tracks = ["pyBigWig"]
+# interactive report and static figures
+report = ["plotly", "jinja2", "matplotlib"]
+# nuclear segmentation (optional, large)
+nuclei = ["stardist", "cellpose"]
+dev = ["pytest"]
+all = [
+    "pysam",
+    "opencv-python-headless", "scikit-image", "matplotlib",
+    "scikit-learn", "anndata", "h5py", "python-igraph", "leidenalg", "umap-learn",
+    "harmonypy", "pyBigWig", "plotly", "jinja2",
+]
+
+[project.scripts]
+spatacflow = "spatacflow.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "spatacflow.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["spatacflow*"]
+
+[tool.setuptools.package-data]
+spatacflow = [
+    "data/whitelists/*.csv",
+    "qc/metrics_registry.csv",
+    "reporting/templates/*.j2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: runs a whole simulated sample through the workflow (deselect with -m 'not slow')",
+    "tools: needs external tools (chromap, samtools, bgzip, tabix, macs3)",
+]

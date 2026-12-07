@@ -1,0 +1,40 @@
+# spATACflow 1.0 run configuration: DBiT-style spatial ATAC-seq, 10 µm channels.
+#
+#   spatacflow run --config configs/dbit_10um.yaml
+#
+# Only what differs from configs/dbit_50um.yaml is set; that file lists every
+# setting.  The read layout (barcode positions) is the same as on the 50 µm chip.
+
+sample_id: SAMPLE
+chemistry: dbit_atac
+
+input:
+  r1: /path/to/SAMPLE_R1.fastq.gz
+  r2: /path/to/SAMPLE_R2.fastq.gz
+  image: /path/to/SAMPLE.tif
+  # A chip with more than 50 x 50 channels needs its own barcode whitelist; rows
+  # and columns of the array are then taken from it:
+  # whitelist: /path/to/barcodes_100x100.csv
+
+reference:
+  path: /path/to/references/mm10
+
+geometry:
+  spot_width_um: 10
+  pitch_um: 20
+
+qc:
+  # A 10 µm spot covers about one cell: fewer fragments per spot than at 50 µm.
+  # Choose the depth threshold from the ranked-fragments plot of a first run;
+  # changing it afterwards only redoes the flags (spatacflow qc --min-fragments N).
+  min_fragments: 300
+
+analysis:
+  # Small spots are sparse: a wider neighbourhood gives the spatial test more
+  # power (benchmarks/spatial_test_calibration.py), and 5 kb bins stay usable
+  # where single peaks are not.
+  spatial_radius: 3
+
+execution:
+  threads: 16
+  outdir: results/SAMPLE

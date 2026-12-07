@@ -1,0 +1,56 @@
+# conda environment for spATACflow 1.0: external tools and Python packages.
+#
+#   conda env create -f environment.yml        (or: mamba / micromamba create -f environment.yml)
+#   conda activate spatacflow
+#   pip install --no-deps -e .
+#
+# A smaller environment for preprocessing only (FASTQ -> fragments -> QC report)
+# is in environment-lite.yml.  Optional heavy tools that are not installed here
+# are listed at the end of this file.
+name: spatacflow
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.11
+  # ── external tools ──────────────────────────────────────────────────────
+  - chromap                # alignment
+  - samtools               # BAM sorting and indexing
+  - htslib                 # bgzip and tabix for fragment files
+  - pigz                   # faster FASTQ (de)compression
+  - bedtools               # optional interval operations on the command line
+  - macs3                  # peak calling
+  # ── workflow / configuration ────────────────────────────────────────────
+  - typer
+  - pydantic>=2
+  - pyyaml
+  # ── core numerics ───────────────────────────────────────────────────────
+  - numpy
+  - scipy
+  - pandas
+  - scikit-learn
+  - h5py
+  - anndata
+  - pysam                  # reading the BAM
+  # ── image processing ────────────────────────────────────────────────────
+  - scikit-image
+  - opencv
+  - matplotlib-base
+  # ── downstream analysis ─────────────────────────────────────────────────
+  - python-igraph
+  - leidenalg              # Leiden clustering
+  - umap-learn             # UMAP
+  - harmonypy              # optional batch correction in `spatacflow aggregate`
+  - pybigwig               # BigWig tracks
+  # ── report ──────────────────────────────────────────────────────────────
+  - plotly
+  - jinja2
+  # ── development ─────────────────────────────────────────────────────────
+  - pytest
+  - pip
+
+# Optional, installed separately when wanted:
+#   nuclear segmentation   pip install stardist   or   pip install cellpose
+#   chromVAR (R)           mamba install -c bioconda bioconductor-chromvar bioconductor-motifmatchr
+#   SnapATAC2 / Scanpy     pip install snapatac2 scanpy     (export formats are AnnData already)

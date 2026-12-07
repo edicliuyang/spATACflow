@@ -1,0 +1,30 @@
+key,category,display_name,description,unit,warn_low,warn_high,error_low,error_high,eval_type
+valid_barcode_rate,Sequencing,Valid barcode rate,Read pairs whose barcode matches the whitelist exactly or after correcting one mismatch,%,0.50,,0.30,,low_is_bad
+me_found_fraction,Sequencing,Reads with the Tn5 mosaic end,Read pairs in which the ME sequence is found at the expected place in the barcode read; low values point to a different read structure,%,0.80,,0.50,,low_is_bad
+suspected_missing_whitelist_blocks,Sequencing,Barcode blocks missing from the whitelist,Barcode sequences that are as abundant as real channel barcodes but are not in the whitelist; the whitelist probably does not match the chip,count,,0,,2,high_is_bad
+silent_whitelist_blocks,Sequencing,Whitelist barcodes never observed,Channel barcodes of the whitelist with no read at all; a failed channel or a whitelist that does not match the chip,count,,0,,5,high_is_bad
+mapping_rate,Sequencing,Mapping rate,Reads with a valid barcode that chromap maps uniquely,%,0.70,,0.50,,low_is_bad
+mapq_pass_rate,Sequencing,MAPQ pass rate,Aligned read pairs passing the mapping-quality filter,%,0.70,,0.50,,low_is_bad
+duplicate_rate,Library,Duplicate rate,Read pairs collapsed into a fragment the same barcode already has (same start and end),%,,0.60,,0.85,high_is_bad
+sequencing_saturation,Library,Sequencing saturation,1 - unique fragments / read pairs: the share of read pairs that add no new fragment,%,,0.80,,0.95,high_is_bad
+mito_frac,Library,Mitochondrial fraction,Aligned read pairs on the mitochondrial genome (excluded from the fragment file),%,,0.20,,0.40,high_is_bad
+tss_enrichment_score,Quality,TSS enrichment,Insertions at transcription start sites relative to the flanks 1-2 kb away,score,4.0,,2.0,,low_is_bad
+nfr_frac,Quality,Nucleosome-free fraction,Fragments shorter than 147 bp,%,0.35,,0.20,,low_is_bad
+frip,Quality,Fraction of fragments in peaks,Fragments overlapping a peak (final peak set when peaks were called),%,0.15,,0.05,,low_is_bad
+median_frags_per_spot,Spatial,Median fragments per tissue spot,Median unique fragments of the spots under tissue (all spots with fragments when there is no image),count,1000,,200,,low_is_bad
+frac_in_tissue,Spatial,Fragments under tissue,Unique fragments whose spot is under tissue (image runs only),%,0.50,,0.20,,low_is_bad
+spot_coverage,Spatial,Tissue spots with fragments,Spots under tissue that have at least one fragment (image runs only),%,0.80,,0.50,,low_is_bad
+tissue_to_background_ratio,Spatial,Tissue / background depth,Median fragments of tissue spots over median fragments of off-tissue spots,fold,3,,1.5,,low_is_bad
+kept_fraction_of_tissue_spots,Spatial,Tissue spots kept for analysis,Spots passing the QC flags listed in qc.exclude_flags as a share of the spots under tissue,%,0.60,,0.30,,low_is_bad
+registration_rmse_px,Image,Registration error,Root-mean-square distance between the landmarks and their fitted positions (pixels),score,,3,,10,high_is_bad
+mean_spot_overlap,Image,Mean tissue overlap of tissue spots,Mean tissue-covered fraction of the spots called under tissue; low values mean many borderline calls,%,0.50,,0.25,,low_is_bad
+artifact_fraction,Image,Image artifact fraction,Image pixels classified as dark artifacts (ink marks and similar),%,,0.20,,0.50,high_is_bad
+layout_orientation_gain,Image,Orientation mismatch,How much better the fragment map fits the tissue with the image in another orientation (difference in correlation; 0 = the orientation used fits best),score,,0.05,,0.10,high_is_bad
+image_orientation_unconfirmed,Image,Image orientation unconfirmed,0 = confirmed by the fragment map or set by hand; 1 = could not be confirmed; 2 = two orientations fit about equally well,score,,0.5,,1.5,high_is_bad
+channels_failed,Artifacts,Failed channels,Rows or columns delivering under 10% of the fragments of their neighbours,count,,0,,5,high_is_bad
+channels_flagged_frac,Artifacts,Flagged channel fraction,Assessed channels flagged failed low high or partial,%,,0.05,,0.20,high_is_bad
+partial_channels,Artifacts,Partly failed channels,Channels with a stretch of spots that departs from the rest of the channel,count,,0,,5,high_is_bad
+shared_fragment_excess,Artifacts,Excess shared fragments,Fragments a spot shares with spots on its own row or column beyond the rate seen between unrelated spots (share of all fragments); a candidate sign of barcode leakage,%,,0.02,,0.10,high_is_bad
+sharing_enrichment_same_row,Artifacts,Fragment sharing along rows,Shared-fragment rate between spots of the same row relative to unrelated spots; the fold depends on how rarely unrelated spots share a fragment and so it only warns (the excess share above is the size of the effect),fold,,3,,,high_is_bad
+sharing_enrichment_same_col,Artifacts,Fragment sharing along columns,Shared-fragment rate between spots of the same column relative to unrelated spots; the fold depends on how rarely unrelated spots share a fragment and so it only warns (the excess share above is the size of the effect),fold,,3,,,high_is_bad
+domains_with_markers_frac,Analysis,Domains with marker peaks,Domains that have at least 10 marker peaks (FDR 0.05 and 1.4-fold against the other analysed spots); a domain without markers is a patch of the array that does not differ in accessibility,%,1,,,,low_is_bad

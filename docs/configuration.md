@@ -1,0 +1,101 @@
+# Configuration
+
+A run is described by a YAML file. [`configs/dbit_50um.yaml`](../configs/dbit_50um.yaml) lists every setting with its default and a comment, and is the reference for this page; a run file only needs the settings that differ. The other presets are [`configs/dbit_10um.yaml`](../configs/dbit_10um.yaml) and [`configs/10x_atac.yaml`](../configs/10x_atac.yaml).
+
+## Where a setting comes from
+
+Later sources replace earlier ones:
+
+1. the chemistry preset (`chemistry: dbit_atac` or `10x_atac`);
+2. the configuration file given with `--config`. When `--config` is left out and `--outdir` is an existing run directory, the settings that run was last started with are used (`<outdir>/config.resolved.yaml`);
+3. command-line options (`--fragments`, `--min-fragments`, ...) and `--set section.key=value`, which can be repeated.
+
+Every real invocation writes the settings it used to `<outdir>/config.resolved.yaml`. A module command with a new option (for example `spatacflow artifact --method robust`) therefore changes the setting for later commands on that run directory as well. `--dry-run` writes nothing.
+
+Unknown keys and values out of range are errors that name the setting; nothing is started.
+
+## Sections
+
+| Section | Contents |
+|---|---|
+| `sample_id`, `chemistry` | name shown in the report; `dbit_atac` or `10x_atac` |
+| `input` | `r1`, `r2` (`r3` for 10x), `image`, `whitelist`, `layout`, or the later starting points `fragments`, `positions`, `peaks` |
+| `reference` | `path` of a directory made by `spatacflow mkref`, or single files: `fasta`, `chromap_index`, `gtf`, `tss`, `genes`, `chrom_sizes`, `blacklist`, `peaks`, `motifs`, `genome_size` |
+| `barcode` | positions of the two barcode blocks in read 2, start of the genomic part (`genomic_start: auto`), correction limits |
+| `geometry` | `rows`, `columns`, `spot_width_um`, `pitch_um` |
+| `alignment` | `min_mapq`, `tn5_shift`, `retain_duplicate_counts`, `max_insert_size` |
+| `spatial` | image `orientation`, `registration` (mode, model, landmark file), tissue-call thresholds, `nuclei`, manual `overrides` |
+| `qc` | flag thresholds and `exclude_flags` |
+| `artifact` | which detections run, `correction`, `method`, `min_confidence` |
+| `analysis` | peak calling, counting, matrices, clustering, domains, spatial test, motifs, signatures |
+| `execution` | `outdir`, `threads`, `resume`, `keep_intermediate` |
+
+## Starting points
+
+| Given | Stages that run |
+|---|---|
+| `input.r1` and `input.r2` | everything from barcode extraction |
+| `input.fragments` | Module 1 is skipped; the fragment file is read in place and never changed |
+| `input.fragments` and `input.positions` | Modules 1 and 2 are skipped; tissue calls come from the table |
+| `input.image` | Module 2 runs; without an image and without `positions` no spot is called off tissue |
+| `input.peaks` | no peak calling; this peak set is used |
+
+## The array
+
+The array is described by the whitelist or by a layout file.
+
+- **Whitelist** (default: the bundled 50 × 50 DBiT whitelist): rows and columns are taken from the two barcode blocks, in whitelist order.
+- **Layout file** (`input.layout`): one line per spot, `barcode,barcode_A,barcode_B,row,col,x_um,y_um`. Use it for chips whose channel order or geometry differs from the whitelist order, for rectangular arrays, and for other channel widths. Every run writes the layout it used to `outs/barcode_layout.csv` in this format.
+
+`geometry.spot_width_um` and `geometry.pitch_um` set the physical size when no layout file gives coordinates. For 10 µm channels see `configs/dbit_10um.yaml`.
+
+## Image registration
+
+`spatial.registration.mode`:
+
+- `cropped` (default): the image is cropped to the array, so the array corners are the image corners.
+- `landmarks`: a CSV of points whose array position and pixel position are both known, `row,col,x_px,y_px[,anchor]` (see [`examples/landmarks.csv`](../examples/landmarks.csv)): fiducials, channel crossings, or the corners of the array. Rows and columns may be fractional; `anchor` is `center` (default, the centre of that spot) or `corner` (its top-left corner). Three or more landmarks fit an affine transform, two or more a similarity (`spatial.registration.model`).
+- `auto`: the channel pattern is looked for in the image (periodic stripes at the channel pitch along both axes). When no convincing grid is found, the image is treated as cropped and that is recorded. This mode has not been validated on real images. Tissue outlines alone do not fix the position of the array, so nothing is registered from the tissue.
+
+For `landmarks` and `auto` the image is resampled into the frame of the array (`image_registered.png`), so that every later step works on one kind of image. The fitted transform, its residuals and a QA verdict are written to `outs/spatial/registration.json`; `grid_overlay.png` shows the spots on the image.
+
+`spatial.orientation: auto` compares the tissue found on the image with the fragments per spot and turns or mirrors the image when another orientation clearly fits better; `fixed` uses the image as supplied; an operation name (`flip_tb`, `rot90cw`, ...) applies that operation.
+
+Manual tissue calls: `spatial.overrides` names a CSV `row,col,action` with `add` or `remove` ([`examples/overrides.csv`](../examples/overrides.csv)). The changes are logged in `outs/spatial/overrides_applied.json`.
+
+## QC thresholds
+
+`qc.min_fragments`, `qc.min_tss`, `qc.min_frip`, `qc.min_tissue_overlap`, `qc.max_contamination` and `qc.outlier_z` set the flags; `qc.exclude_flags` lists the flags that take a spot out of the analysis. Changing any of them redoes only the flag step and what depends on it:
+
+```bash
+spatacflow qc --outdir results/S1 --min-fragments 500 --set qc.exclude_flags="[MISSING, OFF_TISSUE, LOW_DEPTH, CHANNEL_ARTIFACT]"
+```
+
+## Analysis settings worth knowing
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `analysis.peak_caller` | `macs3` | `builtin` needs no external tool and is coarser; `none` with `input.peaks` |
+| `analysis.count_mode` | `cutsites` | count Tn5 insertion sites; `fragments` counts overlapping fragments |
+| `analysis.resolution` | 0.8 | Leiden resolution |
+| `analysis.scale_components` | `false` | LSI components keep the weight of their singular value; `true` gives each unit variance (Signac / ArchR convention). See [methods](methods.md#embedding) |
+| `analysis.spatial_weight` | 0.3 | share of the array graph in the domain graph; 0 gives domains from chromatin alone |
+| `analysis.spatial_refine` | `false` | also write domains smoothed over array neighbours |
+| `analysis.spatial_permutations` | 50 | permutations for the null of Moran's I; 0 uses the normal approximation, which is not calibrated for sparse peaks |
+| `analysis.spatial_radius` | 2 | neighbourhood of Moran's I in array steps |
+| `analysis.artifact_aware` | `true` | screen spatially variable features against the artifact results |
+| `analysis.domain_peaks` | `false` | also call peaks per domain |
+| `analysis.signatures` | none | CSV `signature,gene[,weight]` for signature scores ([`examples/signatures.csv`](../examples/signatures.csv)) |
+
+## 10x mode
+
+`chemistry: 10x_atac` is a preset without an array. The stages `layout`, `tissue`, `nuclei`, `tissue_fragments` and `artifact` do not run; barcodes are cells and domains are clusters. Metrics that describe an array are reported as not applicable, and the report shows the Overview and Analysis tabs only. This mode has been tested from a fragment file, not yet from reads.
+
+## Reference directory
+
+```bash
+spatacflow mkref --genome hg38 --fasta genome.fa --gtf genes.gtf \
+    --blacklist blacklist.bed --motifs motifs.jaspar --genome-size hs --outdir /refs/hg38
+```
+
+The directory holds `reference.json`, the chromap index, `chrom.sizes`, `tss.bed`, `genes.bed`, and the optional blacklist, motif file and reference peaks. `--reference /refs/hg38` or `reference.path` then fills in every path; a bare name is looked up under `$SPATACFLOW_REFERENCES`. Without a FASTA no index is built and the reference still serves runs that start from a fragment file. Motif enrichment and activity need both the FASTA and the motif file.

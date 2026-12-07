@@ -1,0 +1,38 @@
+# Smaller conda environment for spATACflow 1.0: preprocessing and QC only
+# (`spatacflow count`, `spatacflow qc`, `spatacflow artifact`, `spatacflow report`).
+#
+#   conda env create -f environment-lite.yml
+#   conda activate spatacflow-lite
+#   pip install --no-deps -e .
+#
+# Not in this environment: image registration and tissue detection (opencv,
+# scikit-image), peak calling with MACS3, clustering and domains (scikit-learn,
+# leidenalg, umap-learn, anndata), BigWig tracks and Harmony.  A run configured
+# for those stages stops in the preflight check and names what is missing; QC
+# without MACS3 uses the built-in peak caller (analysis.peak_caller: builtin).
+name: spatacflow-lite
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.11
+  # external tools
+  - chromap
+  - samtools
+  - htslib
+  - pigz
+  # workflow / configuration
+  - typer
+  - pydantic>=2
+  - pyyaml
+  # numerics
+  - numpy
+  - scipy
+  - pandas
+  - pysam
+  # report
+  - plotly
+  - jinja2
+  - matplotlib-base
+  - pip

@@ -1,0 +1,93 @@
+"""Stage lists: which stages a command runs for a configuration."""
+from __future__ import annotations
+
+import pytest
+
+from spatacflow import pipeline
+from spatacflow.config import build_config
+from spatacflow.workflow import StageError
+
+
+def ids(cfg, command="run"):
+    return [s.id for s in pipeline.build(cfg, command)]
+
+
+def cfg_for(tmp_path, **sections):
+    sections.setdefault("execution", {})["outdir"] = str(tmp_path / "run")
+    return build_config(sections)
+
+
+def test_reads_with_an_image_run_every_module(tmp_path):
+    cfg = cfg_for(tmp_path, input={"r1": "R1.fq.gz", "r2": "R2.fq.gz", "image": "t.tif"},
+                  spatial={"nuclei": "classical"}, analysis={"domain_peaks": True})
+    assert ids(cfg) == pipeline.STAGE_ORDER
+    assert ids(cfg, "count") == ["barcodes", "align", "fragments", "saturation"]
+    assert ids(cfg, "spatial") == ["layout", "tissue", "nuclei", "tissue_fragments"]
+    assert ids(cfg, "report") == ["metrics", "report"]
+
+
+def test_defaults_leave_out_optional_stages(tmp_path):
+    cfg = cfg_for(tmp_path, input={"r1": "R1.fq.gz", "r2": "R2.fq.gz", "image": "t.tif"})
+    got = ids(cfg)
+    assert "nuclei" not in got and "domain_peaks" not in got
+    assert "tracks" in got
+    assert "tracks" not in ids(cfg_for(tmp_path, input={"fragments": "f.tsv.gz"},
+                                       analysis={"tracks": False}))
+
+
+def test_an_existing_fragment_file_skips_module_1(tmp_path):
+    cfg = cfg_for(tmp_path, input={"fragments": "f.tsv.gz", "r1": "R1.fq.gz", "r2": "R2.fq.gz"})
+    got = ids(cfg)
+    assert not {"barcodes", "align", "fragments"} & set(got)
+    assert got[0] == "layout" and "saturation" in got
+
+
+def test_no_image_no_tissue_stage(tmp_path):
+    got = ids(cfg_for(tmp_path, input={"fragments": "f.tsv.gz"}))
+    assert "tissue" not in got and "nuclei" not in got
+    assert {"layout", "qc_metrics", "artifact", "qc_flags", "analysis"} <= set(got)
+
+
+def test_10x_has_no_array_stages(tmp_path):
+    cfg = cfg_for(tmp_path, chemistry="10x_atac", input={"fragments": "f.tsv.gz"})
+    got = ids(cfg)
+    assert not {"layout", "tissue", "nuclei", "tissue_fragments", "artifact"} & set(got)
+    assert got == ["saturation", "qc_metrics", "peaks", "qc_flags", "matrices", "analysis",
+                   "tracks", "metrics", "report"]
+
+
+def test_artifact_stage_follows_its_switches(tmp_path):
+    off = {"detect_channels": False, "detect_stripes": False, "detect_leakage": False}
+    cfg = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"}, artifact=off)
+    assert "artifact" not in ids(cfg)
+    with pytest.raises(StageError, match="artifact module"):
+        pipeline.check_command(cfg, "artifact", pipeline.build(cfg, "artifact"))
+
+
+def test_order_and_dependencies(tmp_path):
+    cfg = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"})
+    stages = pipeline.build(cfg)
+    order = {s.id: i for i, s in enumerate(stages)}
+    for s in stages:
+        for dep in s.needs:
+            assert order[dep] < order[s.id], f"{s.id} runs before {dep}"
+    by_id = {s.id: s for s in stages}
+    # QC flags wait for the artifact calls and the final peaks; thresholds are theirs alone
+    assert {"qc_metrics", "artifact", "peaks"} <= set(by_id["qc_flags"].needs)
+    assert "qc" in by_id["qc_flags"].params and "qc" not in by_id["qc_metrics"].params
+
+
+def test_requests_that_cannot_work_are_refused_before_anything_runs(tmp_path):
+    with pytest.raises(ValueError, match="unknown command"):
+        pipeline.build(cfg_for(tmp_path), "frobnicate")
+    cfg = cfg_for(tmp_path)                                  # no inputs at all
+    with pytest.raises(StageError, match="no fragment file"):
+        pipeline.check_command(cfg, "run", pipeline.build(cfg))
+    with pytest.raises(StageError, match="starts from reads"):
+        pipeline.check_command(cfg, "count", pipeline.build(cfg, "count"))
+    tenx = cfg_for(tmp_path, chemistry="10x_atac", input={"fragments": "f.tsv.gz"})
+    with pytest.raises(StageError, match="no array"):
+        pipeline.check_command(tenx, "spatial", pipeline.build(tenx, "spatial"))
+    no_image = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"})
+    with pytest.raises(StageError, match="tissue image"):
+        pipeline.check_command(no_image, "spatial", pipeline.build(no_image, "spatial"))

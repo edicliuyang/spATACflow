@@ -1,0 +1,11 @@
+signature,gene,weight
+cardiomyocyte,MYH6,1
+cardiomyocyte,MYH7,1
+cardiomyocyte,TNNT2,1
+cardiomyocyte,RYR2,1
+fibroblast,COL1A1,1
+fibroblast,COL1A2,1
+fibroblast,DCN,1
+endothelial,PECAM1,1
+endothelial,VWF,1
+endothelial,CDH5,1

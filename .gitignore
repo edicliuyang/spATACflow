@@ -1,0 +1,35 @@
+# Pipeline run artifacts
+tmp/
+tmp_*/
+logs/
+outs/
+.state/
+*_run/
+*_test/
+smoke_*/
+HPCoutput/
+
+# Python build/cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+pip-wheel-metadata/
+.venv/
+venv/
+
+# Binaries
+chromap
+
+# System
+.DS_Store
+CLAUDE.md
+
+# Local large data by convention (keep data outside repo)
+*.fastq
+*.fastq.gz
+*.bam
+*.bai
+*.sif

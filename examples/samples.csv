@@ -1,0 +1,5 @@
+sample,outdir,donor,condition
+ctrl_1,results/ctrl_1,d1,control
+ctrl_2,results/ctrl_2,d2,control
+treat_1,results/treat_1,d3,treated
+treat_2,results/treat_2,d4,treated

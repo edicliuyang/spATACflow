@@ -1,0 +1,117 @@
+# spATACflow 1.0 run configuration: DBiT-style spatial ATAC-seq, 50 µm channels.
+#
+#   spatacflow run --config configs/dbit_50um.yaml
+#
+# Every setting is listed with its default; a run file only has to keep what
+# differs (sample_id, input, reference and execution.outdir are the usual ones).
+# Any setting can also be given on the command line:  --set qc.min_fragments=500
+# Relative paths are taken from the directory the command is started in.
+
+sample_id: SAMPLE
+chemistry: dbit_atac             # dbit_atac | 10x_atac
+
+input:
+  r1: /path/to/SAMPLE_R1.fastq.gz      # genomic read
+  r2: /path/to/SAMPLE_R2.fastq.gz      # linker | BC2 | linker | BC1 | linker | ME | genome
+  image: /path/to/SAMPLE.tif           # tissue image; leave out to skip Module 2
+  # whitelist: barcodes.csv            # default: the bundled 50 x 50 whitelist
+  # layout: layout.csv                 # barcode,barcode_A,barcode_B,row,col,x_um,y_um
+  # fragments: fragments.tsv.gz        # start from an existing fragment file (skips Module 1)
+  # positions: tissue_positions.csv    # start from existing tissue calls (skips Module 2)
+  # peaks: peaks.bed                   # use these peaks and do not call any
+
+reference:
+  path: /path/to/references/hg38       # a directory made by `spatacflow mkref`
+  # Single files can be given instead of, or on top of, a reference directory:
+  # fasta, chromap_index, gtf, tss, genes, chrom_sizes, blacklist, peaks, motifs, genome_size
+
+barcode:
+  bc2_start: 32                  # 0-based, end-exclusive positions in read 2
+  bc2_end: 40
+  bc1_start: 70
+  bc1_end: 78
+  genomic_start: auto            # auto: right after the Tn5 mosaic end found in each read;
+                                 # or a fixed 0-based position (127 for this read layout)
+  max_mismatch: 1                # barcode correction: Hamming distance
+  min_posterior: 0.90            # barcode correction: posterior of the chosen barcode
+  on_missing_me: fixed           # reads without a mosaic end: fixed (cut at the expected site) | drop
+  min_genomic_length: 20
+  trim_adapter_3p: false
+
+geometry:
+  rows: 50                       # default: from the whitelist or layout
+  columns: 50
+  spot_width_um: 50
+  pitch_um: 100                  # centre to centre; default 2 x spot_width_um
+
+alignment:
+  aligner: chromap
+  min_mapq: 30
+  tn5_shift: true                # +4 / -5, applied once when fragments are made
+  retain_duplicate_counts: true  # column 5 of the fragment file = read pairs behind a fragment
+  max_insert_size: 2000
+
+spatial:
+  orientation: auto              # auto | fixed | flip_tb | flip_lr | rot180 | transpose | ...
+  registration:
+    mode: cropped                # cropped (image cropped to the array) | landmarks | auto
+    model: affine                # similarity | affine
+    # landmarks_file: landmarks.csv    # row,col,x_px,y_px[,anchor]
+  loose_threshold: 0.20          # tissue overlap of a spot: loose and strict calls
+  strict_threshold: 0.40
+  final_mode: strict
+  tissue_flags: ""               # passed to tissue detection, e.g. "--fluorescence"
+  nuclei: none                   # none | classical | stardist | cellpose
+  # overrides: overrides.csv     # row,col,action (add | remove): manual tissue calls
+
+qc:
+  min_fragments: 1000            # LOW_DEPTH below this
+  min_tss: 2.0                   # LOW_TSS below this
+  min_frip: 0.05                 # LOW_FRIP below this
+  min_tissue_overlap: 0.20       # OFF_TISSUE when tissue covers less of the spot than this
+  max_contamination: 0.10        # CONTAMINATION above this excess shared-fragment fraction
+  outlier_z: 4.0                 # local depth outlier (robust z)
+  exclude_flags: [MISSING, OFF_TISSUE, LOW_DEPTH, LOW_TSS, LOW_FRIP, HIGH_MITO]
+                                 # CHANNEL_ARTIFACT and CONTAMINATION are reported; add them
+                                 # here to take those spots out of the analysis as well
+
+artifact:
+  detect_channels: true
+  detect_stripes: true
+  detect_leakage: true
+  correction: true               # factors are stored next to the counts; fragments never change
+  method: nb                     # nb (row + column + smooth surface) | robust (median channels)
+  min_confidence: 0.95           # needed to apply a channel factor
+  leakage_max_spots_per_site: 20
+
+analysis:
+  peak_caller: macs3             # macs3 | builtin | none (with input.peaks)
+  peak_qvalue: 0.01
+  peak_width: 501                # fixed width around summits; null: as called
+  count_mode: cutsites           # cutsites | fragments
+  bin_size: 5000
+  gene_activity: true
+  gene_upstream: 2000
+  tracks: true
+  clustering: leiden             # leiden | kmeans
+  resolution: 0.8
+  n_components: 30
+  scale_components: false        # false: LSI components weighted by singular value;
+                                 # true: unit variance each (Signac / ArchR convention)
+  n_neighbors: 15
+  spatial_weight: 0.3            # share of the array graph in domains; 0: chromatin only
+  spatial_refine: false
+  domain_peaks: false            # call peaks per domain as well
+  motif_activity: true           # needs reference.fasta and reference.motifs
+  spatial_permutations: 50       # pooled permutation null of Moran's I; 0: normal approximation
+  spatial_radius: 2              # neighbourhood of Moran's I, in array steps
+  artifact_aware: true           # screen spatial peaks against the channel model
+  # signatures: signatures.csv   # signature,gene[,weight]: reference signature scores
+  seed: 0
+
+execution:
+  threads: 16
+  # memory_gb: 64
+  resume: true
+  outdir: results/SAMPLE
+  keep_intermediate: false

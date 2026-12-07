@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ data.meta.sample_id }} · spATACflow summary</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --mode: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --muted: #b5b5b5; --other: #9a9a9a; --wash: rgba(11,11,11,0.04);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --div-low: #1b64be; --div-mid: #efefef; --div-high: #dc3c3d;
+  --status-good: #0aac23; --status-warning: #fbb315; --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --mode: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --muted: #5c5c5c; --other: #7a7a7a; --wash: rgba(255,255,255,0.05);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --div-low: #338ced; --div-mid: #383838; --div-high: #eb6263;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --mode: dark;
+  --page: #0b0b0b; --surface-1: #191919;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --muted: #5c5c5c; --other: #7a7a7a; --wash: rgba(255,255,255,0.05);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --div-low: #338ced; --div-mid: #383838; --div-high: #eb6263;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.viz-root {
+  background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px 48px; }
+header.top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 24px 0 8px; }
+header.top h1 { font-size: 22px; font-weight: 600; margin: 0; }
+header.top .meta { color: var(--text-secondary); font-size: 13px; }
+header.top .spacer { flex: 1; }
+button.theme {
+  font: inherit; font-size: 12px; color: var(--text-secondary); background: transparent;
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+button.theme:hover { background: var(--wash); }
+nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin: 8px 0 20px; }
+nav.tabs button {
+  font: inherit; font-weight: 500; color: var(--text-secondary); background: transparent;
+  border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; cursor: pointer;
+  margin-bottom: -1px;
+}
+nav.tabs button:hover { color: var(--text-primary); }
+nav.tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--series-1); }
+nav.tabs button:focus-visible, button.theme:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--series-1); outline-offset: 2px;
+}
+section.panel[hidden] { display: none; }
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 18px; margin-bottom: 16px; min-width: 0;
+}
+.card h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.card p.sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 10px; }
+.card p.note { color: var(--text-secondary); font-size: 12px; margin: 10px 0 0; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); } }
+.lead { display: grid; grid-template-columns: minmax(260px, 1fr) 2.4fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 900px) { .lead { grid-template-columns: minmax(0, 1fr); } }
+.hero { display: flex; flex-direction: column; justify-content: center; margin-bottom: 0; }
+.hero .label { color: var(--text-secondary); font-size: 13px; }
+.hero .value { font-size: 52px; font-weight: 600; line-height: 1.1; margin: 6px 0; }
+.hero .note { color: var(--text-secondary); font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 0; }
+.tiles.standalone { margin-bottom: 16px; }
+.mgroups { columns: 2; column-gap: 40px; }
+.mgroups .mgroup { break-inside: avoid; margin-bottom: 14px; }
+@media (max-width: 900px) { .mgroups { columns: 1; } }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.tile .note { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.alerts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.alerts li {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px;
+}
+.alerts .desc { grid-column: 2; color: var(--text-secondary); font-size: 12px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; white-space: nowrap; }
+.badge i { width: 14px; height: 14px; display: inline-block; flex: none; }
+.badge.error i { background: var(--status-critical); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.badge.warn i { background: var(--status-warning); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.badge.ok i { background: var(--status-good); border-radius: 50%; }
+.chart { width: 100%; }
+.controls { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; flex-wrap: wrap; }
+.controls label { color: var(--text-secondary); font-size: 13px; }
+select {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 5px 8px;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-secondary); margin: 6px 0 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+#metric-tables table { table-layout: fixed; }
+#metric-tables th:nth-child(2), #metric-tables td:nth-child(2) { width: 110px; }
+#metric-tables th:nth-child(3), #metric-tables td:nth-child(3) { width: 110px; padding-left: 14px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.dim { color: var(--text-secondary); }
+details { margin-top: 8px; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
+details .scroll { max-height: 280px; overflow: auto; margin-top: 6px; }
+.empty { color: var(--text-secondary); padding: 28px 0; text-align: center; }
+img.tissue { max-width: 100%; height: auto; border-radius: 6px; display: block; }
+footer { color: var(--text-secondary); font-size: 12px; padding-top: 8px; }
+code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header class="top">
+    <h1 id="title"></h1>
+    <span class="meta" id="meta"></span>
+    <span class="spacer"></span>
+    <button class="theme" id="theme" type="button" aria-label="Switch between light and dark">Dark</button>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Report sections">
+    <button role="tab" id="t-overview" aria-controls="p-overview" aria-selected="true">Overview</button>
+    <button role="tab" id="t-spatial" aria-controls="p-spatial" aria-selected="false">Spatial QC</button>
+    <button role="tab" id="t-artifacts" aria-controls="p-artifacts" aria-selected="false">Artifacts</button>
+    <button role="tab" id="t-analysis" aria-controls="p-analysis" aria-selected="false">Analysis</button>
+  </nav>
+
+  <section class="panel" id="p-overview" role="tabpanel" aria-labelledby="t-overview">
+    <ul class="alerts" id="alerts"></ul>
+    <div class="lead">
+      <div class="card hero" id="hero"></div>
+      <div class="tiles" id="ov-tiles"></div>
+    </div>
+    <div class="grid3">
+      <div class="card" id="c-sat"><h2>Sequencing saturation</h2>
+        <p class="sub" id="sat-sub">Share of read pairs that add no new fragment, at the sequenced depth and beyond.</p>
+        <div class="chart" id="ch-sat" style="height:300px"></div>
+        <details><summary>Data table</summary><div class="scroll" id="tb-sat"></div></details></div>
+      <div class="card" id="c-tss"><h2>Signal around transcription start sites</h2>
+        <p class="sub">Insertions per position relative to the flanks 1–2 kb away.</p>
+        <div class="chart" id="ch-tss" style="height:300px"></div>
+        <details><summary>Data table</summary><div class="scroll" id="tb-tss"></div></details></div>
+      <div class="card" id="c-len"><h2>Fragment length</h2>
+        <p class="sub">Share of unique fragments at each length; the peaks are nucleosome-free and mononucleosome fragments.</p>
+        <div class="chart" id="ch-len" style="height:300px"></div>
+        <details><summary>Data table</summary><div class="scroll" id="tb-len"></div></details></div>
+    </div>
+    <div class="card" id="c-metrics"><h2>Run metrics</h2>
+      <p class="sub">Each metric against the thresholds in the metrics registry.</p>
+      <div id="metric-tables" class="mgroups"></div></div>
+  </section>
+
+  <section class="panel" id="p-spatial" role="tabpanel" aria-labelledby="t-spatial" hidden>
+    <div id="sp-body">
+      <div class="tiles standalone" id="sp-tiles"></div>
+      <div class="controls"><label for="sp-metric">Metric shown on the array</label><select id="sp-metric"></select></div>
+      <div class="grid2">
+        <div class="card"><h2 id="sp-map-title">Spot map</h2>
+          <p class="sub" id="sp-map-sub">One cell per spot, at its position on the array.</p>
+          <div class="chart" id="ch-sp-map" style="height:480px"></div>
+          <p class="note">Per-spot values: <code>qc/spot_qc.tsv</code></p></div>
+        <div class="card"><h2>Spot status</h2>
+          <p class="sub" id="sp-status-sub">Which spots go into the analysis.</p>
+          <div class="legend" id="lg-status"></div>
+          <div class="chart" id="ch-sp-status" style="height:446px"></div>
+          <p class="note" id="sp-status-note"></p></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Spots carrying each flag</h2>
+          <p class="sub">A spot can carry several flags.</p>
+          <div class="chart" id="ch-flags" style="height:300px"></div>
+          <p class="note" id="flags-note"></p>
+          <details><summary>Data table</summary><div class="scroll" id="tb-flags"></div></details></div>
+        <div class="card"><h2>Fragments per spot, ranked</h2>
+          <p class="sub">Unique fragments of each spot, from the deepest spot down.</p>
+          <div class="chart" id="ch-knee" style="height:300px"></div></div>
+      </div>
+      <div class="grid2" id="sp-image-row">
+        <div class="card" id="c-image"><h2>Image and spot grid</h2>
+          <p class="sub">The registered image with the array drawn on it.</p>
+          <img class="tissue" id="tissue-img" alt="Tissue image with the spot grid overlaid"></div>
+        <div class="card" id="c-reg"><h2>Registration</h2>
+          <p class="sub">How array coordinates were mapped onto the image.</p>
+          <div id="tb-reg"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-artifacts" role="tabpanel" aria-labelledby="t-artifacts" hidden>
+    <div id="ar-body">
+      <div class="tiles standalone" id="ar-tiles"></div>
+      <div class="card"><h2>Channel efficiency</h2>
+        <p class="sub">Fragments delivered by each row and column relative to its neighbours (1 = as expected). Flagged channels are marked.</p>
+        <div class="legend" id="lg-channels"></div>
+        <div class="grid2">
+          <div class="chart" id="ch-eff-row" style="height:280px"></div>
+          <div class="chart" id="ch-eff-col" style="height:280px"></div>
+        </div>
+        <details><summary>Flagged and corrected channels</summary><div class="scroll" id="tb-channels"></div></details></div>
+      <div class="controls"><label for="ar-metric">Map shown</label><select id="ar-metric"></select></div>
+      <div class="grid2">
+        <div class="card"><h2 id="ar-map-title">Artifact map</h2>
+          <p class="sub" id="ar-map-sub"></p>
+          <div class="chart" id="ch-ar-map" style="height:480px"></div>
+          <p class="note">Per-spot values: <code>artifacts/spot_artifacts.tsv</code></p></div>
+        <div class="card"><h2>Shared fragments between spots</h2>
+          <p class="sub">How much more often two spots carry the identical fragment than unrelated spots do, by how the spots are related on the array.</p>
+          <div class="chart" id="ch-sharing" style="height:300px"></div>
+          <p class="note" id="sharing-note"></p>
+          <details><summary>Data table</summary><div class="scroll" id="tb-sharing"></div></details></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Fragment sharing by distance</h2>
+          <p class="sub">Enrichment over unrelated spots for pairs on the same row or column, by how many spots apart they are.</p>
+          <div class="chart" id="ch-decay" style="height:300px"></div></div>
+        <div class="card"><h2>Channel model</h2>
+          <p class="sub">How correction factors were estimated. The fragment file is never changed; factors are stored next to the counts.</p>
+          <div id="tb-model"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-analysis" role="tabpanel" aria-labelledby="t-analysis" hidden>
+    <div id="an-body">
+      <div class="tiles standalone" id="an-tiles"></div>
+      <div class="grid2" id="an-top">
+        <div class="card" id="c-an-map"><h2>Domains on the array</h2>
+          <p class="sub" id="an-map-sub"></p>
+          <div class="legend" id="lg-domains"></div>
+          <div class="chart" id="ch-domains" style="height:460px"></div>
+          <p class="note">Per-spot labels: <code>analysis/spots.tsv</code></p></div>
+        <div class="card"><h2>Embedding</h2>
+          <p class="sub" id="an-umap-sub">Spots placed by chromatin similarity, coloured by domain.</p>
+          <div class="chart" id="ch-umap" style="height:494px"></div></div>
+      </div>
+      <div class="card"><h2 id="an-domains-title">Domains</h2>
+        <p class="sub" id="an-domains-sub">Marker counts at FDR 0.05 and at least 1.4-fold enrichment against all other analysed spots.</p>
+        <div id="tb-domains"></div>
+        <p class="note" id="an-domain-note" hidden></p></div>
+      <div class="grid2" id="an-bottom">
+        <div class="card" id="c-an-spatial"><h2>Spatially variable peaks</h2>
+          <p class="sub">Highest Moran's I. The screen column says whether a pattern follows the array rather than the tissue.</p>
+          <div id="tb-spatial"></div></div>
+        <div class="card"><h2>Motif activity</h2>
+          <p class="sub">Motifs whose accessibility varies most across spots. Variability is the spread of the per-spot z-scores: 1 means no more variation than in background peaks of the same GC content and accessibility.</p>
+          <div id="tb-motifs"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+</div>
+
+{% if plotly_src %}
+<script src="{{ plotly_src }}"></script>
+{% else %}
+<script>{{ plotly_inline|safe }}</script>
+{% endif %}
+<script id="payload" type="application/json">{{ payload|safe }}</script>
+<script>
+{% raw %}
+(function () {
+'use strict';
+const DATA = JSON.parse(document.getElementById('payload').textContent);
+const root = document.querySelector('.viz-root');
+const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const SEQ = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
+const $ = id => document.getElementById(id);
+// a library without an array (10x mode): barcodes are not spots, groups are clusters
+const ARRAY = DATA.meta.array !== false;
+const UNITS = ARRAY ? 'Spots' : 'Barcodes', GROUP = ARRAY ? 'Domain' : 'Cluster';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function tokens() {
+  const cs = getComputedStyle(root), g = n => cs.getPropertyValue(n).trim();
+  const dark = g('--mode') === 'dark';
+  return { dark, surface: g('--surface-1'), text: g('--text-primary'), text2: g('--text-secondary'),
+    grid: g('--grid'), axis: g('--axis'), muted: g('--muted'), other: g('--other'),
+    series: [1, 2, 3, 4, 5, 6, 7, 8].map(i => g('--series-' + i)),
+    seq: dark ? SEQ.slice().reverse() : SEQ,
+    divLow: g('--div-low'), divMid: g('--div-mid'), divHigh: g('--div-high'),
+    good: g('--status-good'), warn: g('--status-warning'), serious: g('--status-serious'), crit: g('--status-critical') };
+}
+
+function compact(v) {
+  if (v == null || !isFinite(v)) return 'NA';
+  const a = Math.abs(v);
+  if (a >= 1e9) return +(v / 1e9).toPrecision(3) + 'B';
+  if (a >= 1e6) return +(v / 1e6).toPrecision(3) + 'M';
+  if (a >= 1e4) return +(v / 1e3).toPrecision(3) + 'K';
+  return Math.round(v).toLocaleString('en-US');
+}
+const pct = (v, d) => v == null ? 'NA' : (v * 100).toFixed(d == null ? 1 : d) + '%';
+const num = (v, d) => v == null ? 'NA' : Number(v).toFixed(d == null ? 2 : d);
+
+function axis(t, title, extra) {
+  return Object.assign({ title: { text: title || '', font: { size: 12, color: t.text2 }, standoff: 8 },
+    gridcolor: t.grid, linecolor: t.axis, tickcolor: t.axis, zeroline: false, showline: true,
+    tickfont: { size: 11, color: t.text2 }, automargin: true }, extra || {});
+}
+function layout(t, o) {
+  o = o || {};
+  return Object.assign({ paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: FONT, size: 12, color: t.text2 }, margin: { l: 56, r: 20, t: 12, b: 46 },
+    hoverlabel: { bgcolor: t.surface, bordercolor: t.axis, font: { family: FONT, size: 12, color: t.text } },
+    showlegend: false,
+    legend: { orientation: 'h', x: 0, y: 1.0, yanchor: 'bottom', font: { color: t.text2, size: 12 }, bgcolor: 'rgba(0,0,0,0)' },
+    xaxis: axis(t, o.xTitle, o.x), yaxis: axis(t, o.yTitle, o.y) }, o.extra || {});
+}
+const CONFIG = { displayModeBar: false, responsive: true };
+const charts = [];
+function chart(id, tab, draw) { if ($(id)) charts.push({ id, tab, draw, drawn: false }); }
+function drawTab(tab, force) {
+  const t = tokens();
+  charts.filter(c => c.tab === tab && (force || !c.drawn)).forEach(c => { c.draw(t); c.drawn = true; });
+}
+function plot(id, traces, lay) { Plotly.react(id, traces, lay, CONFIG); }
+
+function tiles(target, list) {
+  const box = $(target); if (!box) return;
+  (list || []).forEach(t => {
+    const d = el('div', 'tile');
+    d.append(el('div', 'label', t.label), el('div', 'value', t.value));
+    if (t.note) d.append(el('div', 'note', t.note));
+    box.append(d);
+  });
+  if (!list || !list.length) box.remove();
+}
+function table(target, columns, rows) {
+  const box = typeof target === 'string' ? $(target) : target; if (!box) return;
+  const tb = el('table'), head = el('tr');
+  columns.forEach(c => head.append(el('th', c.num ? 'num' : '', c.title)));
+  const thead = el('thead'); thead.append(head); tb.append(thead);
+  const body = el('tbody');
+  rows.forEach(r => {
+    const tr = el('tr');
+    columns.forEach(c => {
+      const v = r[c.key];
+      const td = el('td', (c.num ? 'num ' : '') + (c.dim ? 'dim' : ''));
+      if (c.badge) td.append(badge(v)); else td.textContent = c.fmt ? c.fmt(v, r) : (v == null ? '' : v);
+      tr.append(td);
+    });
+    body.append(tr);
+  });
+  tb.append(body); box.append(tb);
+}
+function badge(level) {
+  const names = { ERROR: ['error', 'Error'], WARN: ['warn', 'Warning'], OK: ['ok', 'OK'], warn: ['warn', 'Warning'], error: ['error', 'Error'], ok: ['ok', 'OK'] };
+  const n = names[level] || ['ok', String(level)];
+  const b = el('span', 'badge ' + n[0]); b.append(el('i'), document.createTextNode(n[1])); return b;
+}
+function legend(target, items) {
+  const box = $(target); if (!box) return; box.textContent = '';
+  items.forEach(it => { const s = el('span'); const i = el('i'); i.style.background = it.color; if (it.round) i.style.borderRadius = '50%'; s.append(i, document.createTextNode(it.label)); box.append(s); });
+}
+function unavailable(bodyId, reason) {
+  const b = $(bodyId); b.textContent = ''; b.append(el('div', 'card empty', reason || 'Not available for this run.'));
+}
+function sample(n, max) { if (n <= max) return Array.from({ length: n }, (_, i) => i); const out = []; for (let k = 0; k < max; k++) out.push(Math.round(k * (n - 1) / (max - 1))); return Array.from(new Set(out)); }
+
+// ── shared chart forms ────────────────────────────────────────────────────────
+function heatLayout(t, nRows, nCols) {
+  return layout(t, { xTitle: 'Array column', yTitle: 'Array row',
+    x: { constrain: 'domain', showgrid: false, showline: false, ticks: '' },
+    y: { autorange: 'reversed', scaleanchor: 'x', scaleratio: 1, constrain: 'domain', showgrid: false, showline: false, ticks: '' },
+    extra: { margin: { l: 50, r: 10, t: 8, b: 42 } } });
+}
+function gap(nRows, nCols) { return Math.max(nRows, nCols) <= 100 ? 1 : 0; }
+function spotMap(id, m, barcodes, t) {
+  const scale = m.kind === 'diverging'
+    ? [[0, t.divLow], [0.5, t.divMid], [1, t.divHigh]]
+    : t.seq.map((c, i, a) => [i / (a.length - 1), c]);
+  const custom = m.raw.map((row, i) => row.map((v, j) => [barcodes ? barcodes[i][j] : '', v == null ? 'NA' : (m.digits === 0 ? Math.round(v).toLocaleString('en-US') : Number(v).toFixed(m.digits))]));
+  const bar = { thickness: 10, len: 0.8, outlinewidth: 0, tickfont: { size: 11, color: t.text2 }, ticks: '' };
+  if (m.transform === 'log10' || m.transform === 'log2') {
+    const base = m.transform === 'log10' ? 10 : 2, vals = [];
+    const lo = Math.ceil(m.zmin), hi = Math.floor(m.zmax);
+    if (hi > lo) { for (let v = lo; v <= hi; v++) vals.push(v); }
+    else { for (let k = 0; k <= 4; k++) vals.push(m.zmin + k * (m.zmax - m.zmin) / 4); }
+    bar.tickvals = vals;
+    bar.ticktext = vals.map(v => m.transform === 'log10' ? compact(Math.pow(base, v)) : +Math.pow(base, v).toPrecision(2) + '×');
+  }
+  const n = m.z.length, k = m.z[0].length;
+  plot(id, [{ type: 'heatmap', z: m.z, customdata: custom, zmin: m.zmin, zmax: m.zmax, colorscale: scale,
+    xgap: gap(n, k), ygap: gap(n, k), hoverongaps: false, colorbar: bar,
+    hovertemplate: 'Row %{y}, column %{x}<br>%{customdata[0]}<br>' + m.label + ': <b>%{customdata[1]}</b><extra></extra>' }],
+    heatLayout(t, n, k));
+}
+function categoryMap(id, z, colors, hover, labelsAt, t) {
+  const n = colors.length, scale = [];
+  colors.forEach((c, i) => { scale.push([i / n, c]); scale.push([(i + 1) / n, c]); });
+  const rows = z.length, cols = z[0].length;
+  const lay = heatLayout(t, rows, cols);
+  lay.annotations = (labelsAt || []).map(a => ({ x: a.col, y: a.row, text: '<b>' + a.label + '</b>', showarrow: false,
+    font: { size: 12, color: t.text }, bgcolor: t.surface, borderpad: 2, opacity: 0.92 }));
+  plot(id, [{ type: 'heatmap', z: z.map(r => r.map(v => v < 0 ? null : v)), customdata: hover, zmin: -0.5, zmax: n - 0.5,
+    colorscale: scale, showscale: false, xgap: gap(rows, cols), ygap: gap(rows, cols), hoverongaps: false,
+    hovertemplate: 'Row %{y}, column %{x}<br>%{customdata}<extra></extra>' }], lay);
+}
+function lineTable(target, cols, rows) { table(target, cols, rows); }
+
+// ── header ────────────────────────────────────────────────────────────────────
+const M = DATA.meta;
+$('title').textContent = M.sample_id;
+$('meta').textContent = ['spATACflow ' + M.version, M.chemistry, M.reference, M.generated].filter(Boolean).join(' · ');
+$('footer').textContent = 'Generated by spATACflow ' + M.version + ' on ' + M.generated + '. Thresholds: qc/metrics_registry.csv; flags: qc/spot_qc.tsv.';
+
+// ── overview ──────────────────────────────────────────────────────────────────
+(function overview() {
+  const O = DATA.overview, alerts = $('alerts');
+  (DATA.alerts || []).forEach(a => {
+    const li = el('li'); li.append(badge(a.level), el('span', '', a.message));
+    if (a.description) li.append(el('span', 'desc', a.description));
+    alerts.append(li);
+  });
+  if (!(DATA.alerts || []).length) alerts.remove();
+  const h = $('hero');
+  h.append(el('div', 'label', O.hero.label), el('div', 'value', O.hero.value));
+  if (O.hero.note) h.append(el('div', 'note', O.hero.note));
+  tiles('ov-tiles', O.tiles);
+
+  if (O.saturation && !O.saturation.note) {
+    const S = O.saturation, obs = [], ext = [];
+    S.read_pairs.forEach((x, i) => { (S.extrapolated[i] ? ext : obs).push(i); });
+    if (obs.length && ext.length) ext.unshift(obs[obs.length - 1]);
+    const bits = [];
+    if (S.observed_saturation != null) bits.push('This run: ' + pct(S.observed_saturation) + ' at ' + compact(S.observed_read_pairs) + ' read pairs.');
+    if (S.library_size) bits.push('Estimated library size: ' + compact(S.library_size) + ' fragments.');
+    if (S.targets) bits.push('Read pairs for ' + Object.keys(S.targets).map(k => k + ': ' + compact(S.targets[k])).join(', ') + '.');
+    $('sat-sub').textContent = bits.join(' ') || $('sat-sub').textContent;
+    chart('ch-sat', 'overview', t => {
+      const hov = '%{y:.1%}<extra>%{fullData.name}</extra>';
+      const traces = [{ type: 'scatter', mode: 'lines', name: 'Observed (downsampled)', x: obs.map(i => S.read_pairs[i]), y: obs.map(i => S.saturation[i]), line: { color: t.series[0], width: 2 }, hovertemplate: hov }];
+      if (ext.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Projected', x: ext.map(i => S.read_pairs[i]), y: ext.map(i => S.saturation[i]), line: { color: t.series[0], width: 2, dash: 'dot' }, hovertemplate: hov });
+      if (S.observed_saturation != null) traces.push({ type: 'scatter', mode: 'markers+text', name: 'This run', x: [S.observed_read_pairs], y: [S.observed_saturation], text: ['This run: ' + pct(S.observed_saturation)], textposition: S.observed_read_pairs < 0.4 * Math.max.apply(null, S.read_pairs) ? 'bottom right' : 'top left', cliponaxis: false, textfont: { color: t.text, size: 12 }, marker: { color: t.series[0], size: 10, line: { color: t.surface, width: 2 } }, hoverinfo: 'skip', showlegend: false });
+      plot('ch-sat', traces, layout(t, { xTitle: 'Read pairs', yTitle: 'Saturation', y: { tickformat: '.0%', range: [0, 1] }, x: { rangemode: 'tozero' }, extra: { hovermode: 'x unified', showlegend: ext.length > 1 } }));
+    });
+    table('tb-sat', [{ key: 'pairs', title: 'Read pairs', num: true, fmt: v => Math.round(v).toLocaleString('en-US') }, { key: 'uniq', title: 'Unique fragments', num: true, fmt: v => Math.round(v).toLocaleString('en-US') }, { key: 'sat', title: 'Saturation', num: true, fmt: v => pct(v) }, { key: 'kind', title: '' , dim: true}],
+      S.read_pairs.map((x, i) => ({ pairs: x, uniq: S.unique_fragments[i], sat: S.saturation[i], kind: S.extrapolated[i] ? 'projected' : 'observed' })));
+  } else {
+    $('c-sat').querySelector('.chart').replaceWith(el('div', 'empty', (O.saturation && O.saturation.note) || 'No saturation estimate: the fragment file was not made by this run or has no read-pair counts.'));
+    $('c-sat').querySelector('details').remove();
+  }
+  if (O.tss_profile) {
+    chart('ch-tss', 'overview', t => plot('ch-tss', [{ type: 'scatter', mode: 'lines', x: O.tss_profile.x, y: O.tss_profile.y, line: { color: t.series[0], width: 2 }, hovertemplate: '%{x} bp: <b>%{y:.2f}</b><extra></extra>' }],
+      layout(t, { xTitle: 'Distance from TSS (bp)', yTitle: 'Enrichment', y: { rangemode: 'tozero' }, extra: { hovermode: 'x' } })));
+    const idx = sample(O.tss_profile.x.length, 41);
+    table('tb-tss', [{ key: 'x', title: 'Distance (bp)', num: true }, { key: 'y', title: 'Enrichment', num: true, fmt: v => num(v) }], idx.map(i => ({ x: O.tss_profile.x[i], y: O.tss_profile.y[i] })));
+  } else {
+    $('c-tss').querySelector('.chart').replaceWith(el('div', 'empty', 'No TSS annotation was given (reference.tss).'));
+    $('c-tss').querySelector('details').remove();
+  }
+  if (O.fragment_lengths) {
+    chart('ch-len', 'overview', t => plot('ch-len', [{ type: 'scatter', mode: 'lines', x: O.fragment_lengths.x, y: O.fragment_lengths.y, line: { color: t.series[0], width: 2 }, fill: 'tozeroy', fillcolor: t.series[0] + '1a', hovertemplate: '%{x} bp: <b>%{y:.3f}%</b><extra></extra>' }],
+      layout(t, { xTitle: 'Fragment length (bp)', yTitle: 'Fragments (%)', y: { rangemode: 'tozero' }, extra: { hovermode: 'x' } })));
+    const idx = sample(O.fragment_lengths.x.length, 41);
+    table('tb-len', [{ key: 'x', title: 'Length (bp)', num: true }, { key: 'y', title: 'Fragments (%)', num: true, fmt: v => num(v, 3) }], idx.map(i => ({ x: O.fragment_lengths.x[i], y: O.fragment_lengths.y[i] })));
+  } else {
+    $('c-len').querySelector('.chart').replaceWith(el('div', 'empty', 'No fragment-length table (qc/fragment_lengths.tsv).'));
+    $('c-len').querySelector('details').remove();
+  }
+  const mt = $('metric-tables');
+  (O.metric_groups || []).forEach(g => {
+    const group = el('div', 'mgroup'); mt.append(group);
+    const h3 = el('p', 'sub', g.title); h3.style.margin = '0 0 2px'; h3.style.fontWeight = '600'; group.append(h3);
+    const box = el('div'); group.append(box);
+    table(box, [{ key: 'name', title: 'Metric' }, { key: 'value', title: 'Value', num: true }, { key: 'level', title: 'Status', badge: true }], g.rows);
+  });
+  if (O.not_computed && O.not_computed.length) $('c-metrics').append(el('p', 'note', 'Not computed in this run: ' + O.not_computed.join(', ') + '.'));
+})();
+
+// ── spatial QC ────────────────────────────────────────────────────────────────
+(function spatial() {
+  const S = DATA.spatial;
+  if (!S.available) { unavailable('sp-body', S.reason); return; }
+  tiles('sp-tiles', S.tiles);
+  const sel = $('sp-metric');
+  S.maps.forEach((m, i) => { const o = el('option', '', m.label); o.value = i; sel.append(o); });
+  let current = 0;
+  const drawMap = t => { const m = S.maps[current]; $('sp-map-title').textContent = m.label; spotMap('ch-sp-map', m, S.barcodes, t); };
+  if (S.maps.length) { chart('ch-sp-map', 'spatial', drawMap); sel.addEventListener('change', () => { current = +sel.value; drawMap(tokens()); }); }
+  else { $('ch-sp-map').replaceWith(el('div', 'empty', 'No per-spot metrics.')); sel.parentElement.remove(); }
+
+  if (S.status) {
+    const colorsOf = t => [t.muted, t.crit, t.warn, t.series[0]];
+    const hover = S.status.z.map((row, i) => row.map((v, j) => (S.barcodes[i][j] || '') + '<br>' + (v < 0 ? 'no spot' : S.status.labels[v]) + (S.status.flags[i][j] ? '<br>Flags: ' + S.status.flags[i][j].replace(/,/g, ', ') : '')));
+    chart('ch-sp-status', 'spatial', t => {
+      legend('lg-status', S.status.labels.map((l, i) => ({ label: l + ' (' + S.status.counts[i].toLocaleString('en-US') + ')', color: colorsOf(t)[i] })));
+      categoryMap('ch-sp-status', S.status.z, colorsOf(t), hover, null, t);
+    });
+    $('sp-status-note').textContent = 'Excluding flags: ' + (S.exclude_flags || []).join(', ').replace(/_/g, ' ').toLowerCase() + '. Other flags are reported but keep the spot.';
+    const F = S.flag_counts || [];
+    chart('ch-flags', 'spatial', t => {
+      const lay = layout(t, { xTitle: 'Spots', x: { rangemode: 'tozero' }, y: { autorange: 'reversed', showgrid: false, ticks: '', ticksuffix: '  ' }, extra: { bargap: 0.45, barcornerradius: 4, margin: { l: 130, r: 60, t: 8, b: 46 }, height: 60 + F.length * 34 } });
+      plot('ch-flags', [{ type: 'bar', orientation: 'h', y: F.map(f => f.flag), x: F.map(f => f.n), marker: { color: t.series[0] }, text: F.map(f => f.n.toLocaleString('en-US')), textposition: 'outside', textfont: { color: t.text, size: 12 }, cliponaxis: false, hovertemplate: '%{y}: <b>%{x:,}</b> spots<extra></extra>' }], lay);
+    });
+    $('ch-flags').style.height = (60 + F.length * 34) + 'px';
+    if (S.not_evaluated && S.not_evaluated.length) $('flags-note').textContent = 'Not evaluated in this run: ' + S.not_evaluated.join('; ').replace(/_/g, ' ').toLowerCase() + '.';
+    table('tb-flags', [{ key: 'flag', title: 'Flag' }, { key: 'n', title: 'Spots', num: true, fmt: v => v.toLocaleString('en-US') }], F);
+  } else {
+    $('ch-sp-status').replaceWith(el('div', 'empty', 'Flags have not been applied yet (qc/spot_qc.tsv).'));
+    $('ch-flags').replaceWith(el('div', 'empty', 'Flags have not been applied yet.'));
+  }
+  const K = S.knee;
+  chart('ch-knee', 'spatial', t => {
+    const tr = [{ type: 'scatter', mode: 'lines', name: K.tissue_calls ? 'Under tissue' : 'All spots', x: K.tissue.x, y: K.tissue.y, line: { color: t.series[0], width: 2 }, hovertemplate: 'Rank %{x:,}: <b>%{y:,}</b><extra>%{fullData.name}</extra>' }];
+    if (K.off && K.off.x.length) tr.push({ type: 'scatter', mode: 'lines', name: 'Off tissue', x: K.off.x, y: K.off.y, line: { color: t.series[1], width: 2 }, hovertemplate: 'Rank %{x:,}: <b>%{y:,}</b><extra>%{fullData.name}</extra>' });
+    plot('ch-knee', tr, layout(t, { xTitle: 'Spot rank', yTitle: 'Unique fragments', x: { type: 'log', dtick: 1 }, y: { type: 'log', dtick: 1 }, extra: { showlegend: tr.length > 1, hovermode: 'closest' } }));
+  });
+  if (S.image) { $('tissue-img').src = S.image.uri; } else { $('c-image').remove(); }
+  if (S.registration) {
+    table('tb-reg', [{ key: 0, title: 'Property' }, { key: 1, title: 'Value' }], S.registration.rows);
+    (S.registration.checks || []).forEach(c => { const p = el('p', 'note'); p.append(badge(c.level), document.createTextNode(' ' + c.message)); $('tb-reg').append(p); });
+  } else { $('c-reg').remove(); }
+  if (!S.image && !S.registration) $('sp-image-row').remove();
+})();
+
+// ── artifacts ─────────────────────────────────────────────────────────────────
+(function artifacts() {
+  const A = DATA.artifacts;
+  if (!A.available) { unavailable('ar-body', A.reason); return; }
+  tiles('ar-tiles', A.tiles);
+  const C = A.channels || {};
+  const effChart = (id, axisName, title) => {
+    const d = C[axisName];
+    if (!d) { $(id).replaceWith(el('div', 'empty', 'No ' + title.toLowerCase() + ' data.')); return; }
+    chart(id, 'artifacts', t => {
+      const ok = [], bad = [];
+      d.index.forEach((x, i) => { if (d.efficiency[i] == null) return; (d.status[i] === 'ok' ? ok : bad).push(i); });
+      const mk = (ids, name, color, size) => ({ type: 'scatter', mode: 'markers', name, x: ids.map(i => d.index[i]), y: ids.map(i => Math.max(d.efficiency[i], 0.01)),
+        customdata: ids.map(i => [d.barcode[i] || 'n/a', d.status[i], d.median_fragments[i], d.efficiency[i]]),
+        marker: { color, size, line: { color: t.surface, width: 2 } },
+        hovertemplate: title + ' %{x} (%{customdata[0]})<br>Efficiency: <b>%{customdata[3]:.2f}</b> · %{customdata[1]}<br>Median fragments: %{customdata[2]:,}<extra></extra>' });
+      const traces = [mk(ok, 'Within range', t.muted, 8), mk(bad, 'Flagged', t.crit, 11)];
+      const shown = d.efficiency.filter(v => v != null).map(v => Math.max(v, 0.01));
+      const lo = Math.min(0.5, Math.min.apply(null, shown) * 0.8), hi = Math.max(2, Math.max.apply(null, shown) * 1.25);
+      const lay = layout(t, { xTitle: title + ' index', yTitle: 'Efficiency', y: { type: 'log', range: [Math.log10(lo), Math.log10(hi)], tickvals: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20], ticktext: ['≤0.01', '0.02', '0.05', '0.1', '0.2', '0.5', '1', '2', '5', '10', '20'] }, extra: { hovermode: 'closest',
+        shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: { color: t.axis, width: 1 } }] } });
+      lay.annotations = bad.slice(0, 12).map(i => ({ x: d.index[i], y: Math.log10(Math.max(d.efficiency[i], 0.01)), text: String(d.index[i]), showarrow: false, yshift: 14, font: { size: 11, color: t.text } }));
+      plot(id, traces, lay);
+    });
+  };
+  effChart('ch-eff-row', 'row', 'Row'); effChart('ch-eff-col', 'col', 'Column');
+  const lg = () => { const t = tokens(); legend('lg-channels', [{ label: 'Within range', color: t.muted, round: true }, { label: 'Flagged (failed, low, high or partly failed) – labelled with the channel index', color: t.crit, round: true }]); };
+  lg(); charts.push({ id: 'lg-channels', tab: 'artifacts', draw: lg, drawn: false });
+  if (A.channel_table && A.channel_table.length) {
+    table('tb-channels', [{ key: 'channel', title: 'Channel' }, { key: 'barcode', title: 'Barcode' }, { key: 'status', title: 'Status' }, { key: 'efficiency', title: 'Efficiency', num: true, fmt: v => num(v) }, { key: 'model_efficiency', title: 'Model estimate', num: true, fmt: v => num(v) }, { key: 'confidence', title: 'Confidence', num: true, fmt: v => num(v, 3) }, { key: 'action', title: 'Action' }], A.channel_table);
+  } else { $('tb-channels').append(el('p', 'note', 'No channel was flagged or corrected.')); }
+
+  const maps = A.maps || [], sel = $('ar-metric');
+  const subs = { depth_residual_z: 'Blue: fewer fragments than the surrounding spots; red: more. Stripes along a row or column point to a channel.', size_factor: 'The factor each spot\'s depth is divided by where a correction is applied (1× = none).', contamination_score: 'Share of a spot\'s fragments also found in spots on its row or column beyond the background rate. A candidate signal of leakage, not proof.' };
+  maps.forEach((m, i) => { const o = el('option', '', m.label); o.value = i; sel.append(o); });
+  let current = 0;
+  const drawMap = t => { const m = maps[current]; $('ar-map-title').textContent = m.label; $('ar-map-sub').textContent = subs[m.key] || ''; spotMap('ch-ar-map', m, DATA.spatial.barcodes, t); };
+  if (maps.length) { chart('ch-ar-map', 'artifacts', drawMap); sel.addEventListener('change', () => { current = +sel.value; drawMap(tokens()); }); }
+  else { $('ch-ar-map').replaceWith(el('div', 'empty', 'No per-spot artifact table.')); sel.parentElement.remove(); }
+
+  const SH = (A.sharing || []).filter(s => s.enrichment != null);
+  if (SH.length) {
+    chart('ch-sharing', 'artifacts', t => {
+      const lay = layout(t, { xTitle: 'Enrichment over unrelated spot pairs (log scale)', x: { type: 'log', dtick: 1 }, y: { autorange: 'reversed', showgrid: false, ticks: '', ticksuffix: '  ' }, extra: { margin: { l: 176, r: 70, t: 8, b: 46 }, hovermode: 'closest',
+        shapes: [{ type: 'line', yref: 'paper', y0: 0, y1: 1, x0: 1, x1: 1, line: { color: t.axis, width: 1 } }] } });
+      plot('ch-sharing', [{ type: 'scatter', mode: 'markers', y: SH.map(s => s.class), x: SH.map(s => s.enrichment),
+        error_x: { type: 'data', symmetric: false, array: SH.map(s => s.ci_high != null ? s.ci_high - s.enrichment : 0), arrayminus: SH.map(s => s.ci_low != null ? s.enrichment - s.ci_low : 0), color: t.series[0], thickness: 2, width: 0 },
+        marker: { color: t.series[0], size: 11, line: { color: t.surface, width: 2 } },
+        customdata: SH.map(s => [s.spot_pairs, s.shared]), hovertemplate: '%{y}<br>Enrichment: <b>%{x:.1f}×</b><br>%{customdata[1]:,} shared fragments in %{customdata[0]:,} spot pairs<extra></extra>' },
+        { type: 'scatter', mode: 'text', y: SH.map(s => s.class), x: SH.map(s => Math.max(s.enrichment, s.ci_high || 0)), text: SH.map(s => '  ' + (s.enrichment >= 10 ? s.enrichment.toFixed(0) : s.enrichment.toFixed(1)) + '×'), textposition: 'middle right', textfont: { color: t.text, size: 12 }, cliponaxis: false, hoverinfo: 'skip' }], lay);
+    });
+    const L = A.leakage_summary || {}, bits = [];
+    if (L.fraction_shared != null) bits.push(pct(L.fraction_shared, 2) + ' of fragments are found in more than one spot');
+    if (L.excess != null) bits.push(pct(L.excess, 2) + ' are in excess of the background rate on shared rows or columns');
+    if (L.recurrent_sites) bits.push(L.recurrent_sites.toLocaleString('en-US') + ' recurrent sites (in more than ' + L.max_spots_per_site + ' spots) were left out');
+    $('sharing-note').textContent = bits.join('; ') + (bits.length ? '. ' : '') + 'Shared fragments are a candidate signal of barcode leakage, not proof of it.';
+    table('tb-sharing', [{ key: 'class', title: 'Spot pairs' }, { key: 'spot_pairs', title: 'Pairs', num: true, fmt: v => v.toLocaleString('en-US') }, { key: 'shared', title: 'Shared fragments', num: true, fmt: v => v.toLocaleString('en-US') }, { key: 'enrichment', title: 'Enrichment', num: true, fmt: v => num(v, 2) + '×' }, { key: 'ci_low', title: '95% interval', num: true, fmt: (v, r) => v == null ? '' : num(v, 2) + '–' + num(r.ci_high, 2) }], SH);
+  } else { $('ch-sharing').replaceWith(el('div', 'empty', 'Fragment sharing was not analysed.')); }
+  const D = A.decay;
+  if (D && (D.row || D.col)) {
+    chart('ch-decay', 'artifacts', t => {
+      const tr = [];
+      [['row', 'Same row', 0], ['col', 'Same column', 1]].forEach(a => { const d = D[a[0]]; if (d) tr.push({ type: 'scatter', mode: 'lines+markers', name: a[1], x: d.x, y: d.y, line: { color: t.series[a[2]], width: 2 }, marker: { color: t.series[a[2]], size: 8, line: { color: t.surface, width: 2 } }, hovertemplate: '<b>%{y:.1f}×</b><extra>%{fullData.name}</extra>' }); });
+      plot('ch-decay', tr, layout(t, { xTitle: 'Distance between the two spots (spots)', yTitle: 'Enrichment', y: { type: 'log', dtick: 1 }, extra: { showlegend: true, hovermode: 'x unified',
+        shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 1, y1: 1, line: { color: t.axis, width: 1 } }] } }));
+    });
+  } else { $('ch-decay').replaceWith(el('div', 'empty', 'No distance profile.')); }
+  const Mo = A.model || {}, rows = [];
+  if (Mo.method) rows.push(['Method', Mo.method === 'nb' ? 'Negative-binomial model (row + column + smooth surface)' : 'Robust two-sided median estimator']);
+  if (Mo.spots_used != null) rows.push(['Spots used', Mo.spots_used.toLocaleString('en-US')]);
+  if (Mo.theta != null) rows.push(['NB size (theta)', num(Mo.theta, 2)]);
+  if (Mo.dispersion != null) rows.push(['Pearson dispersion', num(Mo.dispersion, 2)]);
+  if (Mo.converged != null) rows.push(['Converged', Mo.converged ? 'yes' : 'no']);
+  if (Mo.min_confidence != null) rows.push(['Confidence needed to apply a factor', num(Mo.min_confidence, 2)]);
+  if (Mo.note) rows.push(['Note', Mo.note]);
+  if (rows.length) table('tb-model', [{ key: 0, title: 'Property' }, { key: 1, title: 'Value' }], rows); else $('tb-model').append(el('p', 'note', 'No correction model was fitted.'));
+})();
+
+// ── analysis ──────────────────────────────────────────────────────────────────
+(function analysis() {
+  const A = DATA.analysis;
+  if (!A.available) { unavailable('an-body', A.reason); return; }
+  tiles('an-tiles', A.tiles);
+  const colorOf = (t, k) => k <= 8 ? t.series[k - 1] : t.other;          // colour follows the domain
+  const cl = A.clustering || {};
+  $('an-map-sub').textContent = 'Labels: ' + A.label_name + (cl.spatial_weight ? ' (spatial weight ' + cl.spatial_weight + ')' : '') + '. Each domain is labelled where it is densest.';
+  if (A.grid) {
+    const hover = A.grid.map((row, i) => row.map((v, j) => (DATA.spatial.barcodes ? DATA.spatial.barcodes[i][j] + '<br>' : '') + (v === 0 ? 'Not analysed' : 'Domain <b>' + (A.labels[v - 1] || 'Other') + '</b>')));
+    chart('ch-domains', 'analysis', t => {
+      legend('lg-domains', A.labels.map((l, i) => ({ label: 'Domain ' + l, color: colorOf(t, i + 1) })));
+      const colors = A.labels.map((l, i) => colorOf(t, i + 1));
+      categoryMap('ch-domains', A.grid.map(r => r.map(v => v - 1)), colors, hover, A.centroids, t);
+    });
+  } else if (ARRAY) { $('ch-domains').replaceWith(el('div', 'empty', 'No array coordinates.')); }
+  if (A.umap) {
+    $('an-umap-sub').textContent = UNITS + ' placed by chromatin similarity (' + A.umap.method + '), coloured by ' + GROUP.toLowerCase() + '.';
+    chart('ch-umap', 'analysis', t => {
+      const tr = A.labels.map((l, i) => { const ids = []; A.umap.code.forEach((c, k) => { if (c === i + 1) ids.push(k); });
+        return { type: 'scattergl', mode: 'markers', name: GROUP + ' ' + l, x: ids.map(k => A.umap.x[k]), y: ids.map(k => A.umap.y[k]), marker: { color: colorOf(t, i + 1), size: 6, opacity: 0.85 }, hovertemplate: GROUP + ' <b>' + l + '</b><extra></extra>' }; });
+      plot('ch-umap', tr, layout(t, { xTitle: 'Dimension 1', yTitle: 'Dimension 2', x: { showticklabels: false, ticks: '', showgrid: false }, y: { showticklabels: false, ticks: '', showgrid: false }, extra: { showlegend: true, hovermode: 'closest', margin: { l: 30, r: 10, t: 34, b: 34 } } }));
+    });
+  } else { $('ch-umap').replaceWith(el('div', 'empty', 'No embedding.')); }
+  table('tb-domains', [{ key: 'domain', title: GROUP }, { key: 'spots', title: UNITS, num: true, fmt: v => v.toLocaleString('en-US') }, { key: 'marker_peaks', title: 'Marker peaks', num: true, fmt: v => v == null ? '' : v.toLocaleString('en-US') }, { key: 'marker_genes', title: 'Marker genes', num: true, fmt: v => v == null ? '' : v.toLocaleString('en-US') }, { key: 'top_genes', title: 'Top gene-activity markers', dim: true }], A.domains || []);
+  if (A.domain_note) { const dn = $('an-domain-note'); dn.textContent = A.domain_note; dn.hidden = false; }
+  if (A.spatial_top && A.spatial_top.length) {
+    table('tb-spatial', [{ key: 'feature', title: 'Peak' }, { key: 'morans_i', title: "Moran's I", num: true, fmt: v => num(v, 3) }, { key: 'frac_spots', title: 'Spots with signal', num: true, fmt: v => pct(v, 0) }, { key: 'screen', title: 'Screen', fmt: v => (v || '').replace(/_/g, ' ') }], A.spatial_top);
+    const s = A.spatial_summary || {};
+    if (s.screened_out != null) $('tb-spatial').append(el('p', 'note', s.spatially_variable.toLocaleString('en-US') + ' of ' + s.features.toLocaleString('en-US') + ' tested peaks are spatially variable; ' + s.screened_out.toLocaleString('en-US') + ' are marked (' + s.channel_dependent + ' channel dependent, ' + s.anisotropic + ' anisotropic, ' + s.factor_correlated + ' factor correlated). Full table: analysis/spatial_peaks.tsv'));
+  } else { $('tb-spatial').append(el('p', 'note', 'No spatially variable peaks were computed.')); }
+  if (A.motifs && A.motifs.run && A.motifs.top.length) {
+    const mcols = [{ key: 'motif', title: 'Motif' }, { key: 'variability', title: 'Variability', num: true, fmt: v => num(v, 2) }];
+    if (A.motifs.top.some(r => r.padj != null)) mcols.push({ key: 'padj', title: 'Adjusted p', num: true, fmt: v => v == null ? '' : (v < 1e-3 ? v.toExponential(0) : num(v, 3)) });
+    mcols.push({ key: 'peaks', title: 'Peaks with motif', num: true, fmt: v => v.toLocaleString('en-US') });
+    table('tb-motifs', mcols, A.motifs.top);
+  } else { $('tb-motifs').append(el('p', 'note', 'Motif analysis was not run' + (A.motifs && A.motifs.reason ? ' (' + A.motifs.reason + ')' : '') + '.')); }
+  if (!ARRAY) {                         // no array: no domain map, no spatial test
+    $('c-an-map').remove(); $('an-top').className = '';
+    $('c-an-spatial').remove(); $('an-bottom').className = '';
+    $('an-domains-title').textContent = 'Clusters';
+    $('an-domains-sub').textContent = 'Marker counts at FDR 0.05 and at least 1.4-fold enrichment against all other analysed barcodes.';
+  }
+})();
+
+// ── tabs and theme ────────────────────────────────────────────────────────────
+if (!ARRAY) { $('t-spatial').remove(); $('t-artifacts').remove(); }      // nothing to show there
+const tabs = Array.from(document.querySelectorAll('nav.tabs button'));
+function show(name) {
+  tabs.forEach(b => { const on = b.id === 't-' + name; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
+  ['overview', 'spatial', 'artifacts', 'analysis'].forEach(n => { $('p-' + n).hidden = n !== name; });
+  drawTab(name, false);
+  window.dispatchEvent(new Event('resize'));
+}
+tabs.forEach((b, i) => {
+  b.addEventListener('click', () => show(b.id.slice(2)));
+  b.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.focus(); show(n.id.slice(2)); } });
+});
+function currentTab() { return tabs.find(b => b.getAttribute('aria-selected') === 'true').id.slice(2); }
+function retheme() { charts.forEach(c => { c.drawn = false; }); drawTab(currentTab(), true); $('theme').textContent = tokens().dark ? 'Light' : 'Dark'; }
+$('theme').addEventListener('click', () => { document.documentElement.setAttribute('data-theme', tokens().dark ? 'light' : 'dark'); retheme(); });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+$('theme').textContent = tokens().dark ? 'Light' : 'Dark';
+const start = (location.hash || '').replace('#', '');
+show(tabs.some(b => b.id === 't-' + start) ? start : 'overview');
+})();
+{% endraw %}
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """The statistics behind the calls: spatial test, flags, alerts, saturation, tests between samples."""
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -207,6 +208,26 @@ def test_array_metrics_do_not_apply_without_an_array():
     assert levels["channels_failed"] == "NA" and levels["registration_rmse_px"] == "NA"
     assert levels["tss_enrichment_score"] == "OK" and levels["mapping_rate"] == "MISSING"
     assert not [k for k, v in levels.items() if v in ("WARN", "ERROR")]
+
+
+def test_channel_barcode_metrics_do_not_apply_to_cell_barcodes(tmp_path):
+    registry = metric_eval.load_registry()
+    # a chip: six channel barcodes without a read are a failure
+    chip = metric_eval.evaluate({"silent_whitelist_blocks": 6, "me_found_fraction": 0.4,
+                                 "suspected_missing_whitelist_blocks": 3}, registry)
+    assert {chip[k]["level"] for k in metric_eval.ARRAY_KEYS} == {"ERROR"}
+    # a 10x library: most of the 737,000 barcodes of the list are unused by design
+    (tmp_path / "barcode_metrics.json").write_text(json.dumps({
+        "platform": "10x", "total_reads": 1000, "valid_barcode_fraction": 0.95,
+        "corrected_fraction": 0.02, "me": None, "silent_bc2_blocks": [],
+        "silent_bc1_blocks": [], "suspected_missing_whitelist_blocks": []}))
+    metrics = metric_eval.collect_metrics(tmp_path)
+    assert metrics["array"] is False and metrics["valid_barcode_rate"] == 0.95
+    alarms = metric_eval.evaluate(metrics, registry)
+    for key in metric_eval.ARRAY_KEYS:
+        assert alarms[key]["level"] == "NA" and alarms[key]["value"] is None
+    assert alarms["valid_barcode_rate"]["level"] == "OK"
+    assert not [k for k, v in alarms.items() if v["level"] in ("WARN", "ERROR")]
 
 
 @pytest.mark.parametrize("value, text", [(52452, "52.5K"), (9999, "9,999"), (7121266, "7.12M"),

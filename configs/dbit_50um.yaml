@@ -13,6 +13,9 @@ chemistry: dbit_atac             # dbit_atac | 10x_atac
 input:
   r1: /path/to/SAMPLE_R1.fastq.gz      # genomic read
   r2: /path/to/SAMPLE_R2.fastq.gz      # linker | BC2 | linker | BC1 | linker | ME | genome
+  # A read sequenced on several lanes is a list, with the lanes in the same order for every read:
+  # r1: [SAMPLE_L001_R1.fastq.gz, SAMPLE_L002_R1.fastq.gz]
+  # r2: [SAMPLE_L001_R2.fastq.gz, SAMPLE_L002_R2.fastq.gz]
   image: /path/to/SAMPLE.tif           # tissue image; leave out to skip Module 2
   # whitelist: barcodes.csv            # default: the bundled 50 x 50 whitelist
   # layout: layout.csv                 # barcode,barcode_A,barcode_B,row,col,x_um,y_um
@@ -37,6 +40,8 @@ barcode:
   on_missing_me: fixed           # reads without a mosaic end: fixed (cut at the expected site) | drop
   min_genomic_length: 20
   trim_adapter_3p: false
+  orientation: auto              # 10x only: the barcode read is the whitelist sequence (forward)
+                                 # or its reverse_complement; auto decides from the first reads
 
 geometry:
   rows: 50                       # default: from the whitelist or layout

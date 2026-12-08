@@ -69,14 +69,26 @@ def _size(n: float) -> str:
     return f"{n:.1f} TB"
 
 
-def _sample_reads(path: str, n: int = SAMPLE_READS) -> list[str]:
-    """Sequences of the first n records of a FASTQ (plain or gzip)."""
+def _read_name(header: str) -> str:
+    """Name of a FASTQ record without what tells the reads of a pair apart."""
+    name = header[1:].split()[0] if len(header) > 1 and header[1:].split() else ""
+    marks = tuple(sep + n for sep in "/._" for n in "123")       # name/1, name.2, name_3
+    return name[:-2] if name.endswith(marks) else name
+
+
+def _sample_reads(path: str, n: int = SAMPLE_READS, names: list | None = None) -> list[str]:
+    """Sequences of the first n records of a FASTQ (plain or gzip).
+
+    With `names`, the name of the first record is appended to that list.
+    """
     opener = gzip.open if str(path).endswith((".gz", ".bgz")) else open
     out = []
     with opener(path, "rt", errors="replace") as fh:
         for i, line in enumerate(fh):
             if i % 4 == 0 and not line.startswith("@"):
                 raise ValueError(f"record {i // 4 + 1} does not start with '@'")
+            if i == 0 and names is not None:
+                names.append(_read_name(line))
             if i % 4 == 1:
                 out.append(line.rstrip("\r\n"))
                 if len(out) >= n:
@@ -128,36 +140,130 @@ def check_tools(ids: set, cfg, rep: Report) -> None:
 
 
 def check_reads(cfg, rep: Report) -> None:
-    reads = {"input.r1": cfg.input.r1, "input.r2": cfg.input.r2}
+    from .config import read_files
+
+    reads = {"input.r1": read_files(cfg.input.r1), "input.r2": read_files(cfg.input.r2)}
     if cfg.platform == "10x":
-        reads["input.r3"] = cfg.input.r3
+        reads["input.r3"] = read_files(cfg.input.r3)
         if not cfg.input.r3:
             rep.errors.append("10x chemistry needs input.r3 (the second genomic read)")
         if not cfg.input.whitelist:
             rep.errors.append("10x chemistry needs input.whitelist (the cell barcode list)")
+        elif not Path(cfg.input.whitelist).is_file():
+            rep.errors.append(f"input.whitelist: file not found: {cfg.input.whitelist}")
     given = {k: v for k, v in reads.items() if v}
-    samples = {}
-    for label, path in given.items():
-        if not Path(path).is_file():
-            rep.errors.append(f"{label}: file not found: {path}")
-            continue
-        try:
-            sample = _sample_reads(path)
-        except (OSError, ValueError, EOFError) as exc:
-            rep.errors.append(f"{label}: not a readable FASTQ ({exc}): {path}")
-            continue
-        if not sample:
-            rep.errors.append(f"{label}: the file has no reads: {path}")
-            continue
-        samples[label] = sample
-    if samples and len(samples) == len(given):
-        total = sum(Path(p).stat().st_size for p in given.values())
+    lanes = max((len(v) for v in given.values()), default=0)
+    samples = {}                      # read -> sequences of its first file
+    names: dict = {}                  # lane -> {read: name of the first record}
+    readable = True
+    for label, files in given.items():
+        for lane, path in enumerate(files):
+            what = label if len(files) == 1 else f"{label}, lane {lane + 1}"
+            if not Path(path).is_file():
+                rep.errors.append(f"{what}: file not found: {path}")
+                readable = False
+                continue
+            first: list = []
+            try:
+                sample = _sample_reads(path, SAMPLE_READS if lane == 0 else 1, names=first)
+            except (OSError, ValueError, EOFError) as exc:
+                rep.errors.append(f"{what}: not a readable FASTQ ({exc}): {path}")
+                readable = False
+                continue
+            if not sample:
+                rep.errors.append(f"{what}: the file has no reads: {path}")
+                readable = False
+                continue
+            names.setdefault(lane, {})[label] = first[0] if first else ""
+            if lane == 0:
+                samples[label] = sample
+    if readable and samples:
+        total = sum(Path(p).stat().st_size for files in given.values() for p in files)
         lengths = ", ".join(f"{k.split('.')[1].upper()} {_mode([len(s) for s in v])[0]} nt"
                             for k, v in samples.items())
-        rep.notes.append(f"reads: {lengths}; {_size(total)} of FASTQ")
-    if cfg.platform == "dbit" and "input.r2" in samples and cfg.whitelist \
-            and Path(cfg.whitelist).is_file():
-        check_read_structure(cfg, samples["input.r2"], rep)
+        files = f" in {lanes} lanes" if lanes > 1 else ""
+        rep.notes.append(f"reads: {lengths}; {_size(total)} of FASTQ{files}")
+    check_lane_order(names, list(given), lanes, rep)
+    if "input.r2" in samples and cfg.whitelist and Path(cfg.whitelist).is_file():
+        if cfg.platform == "dbit":
+            check_read_structure(cfg, samples["input.r2"], rep)
+        else:
+            check_cell_barcodes(cfg, samples["input.r2"], rep)
+
+
+def check_lane_order(names: dict, labels: list, lanes: int, rep: Report) -> None:
+    """The files of a lane hold the same reads: their first records share a name.
+
+    names: lane -> {read label: name of the first record}.  Lanes listed in a
+    different order for one of the reads would give every read pair the barcode
+    of another, so that is an error; names that merely differ are a warning,
+    because not every source of FASTQ files names the reads of a pair alike.
+    """
+    complete = {lane: found for lane, found in names.items() if len(found) == len(labels)}
+    if len(complete) < lanes or len(labels) < 2:
+        return
+    short = {label: label.split(".")[1].upper() for label in labels}
+    per_read = {label: [complete[lane][label] for lane in sorted(complete)] for label in labels}
+    first = labels[0]
+    for label in labels[1:]:
+        a, b = per_read[first], per_read[label]
+        if a == b:
+            continue
+        if lanes > 1 and sorted(a) == sorted(b) and len(set(a)) == len(a):
+            rep.errors.append(
+                f"the lanes are listed in a different order for {short[first]} and "
+                f"{short[label]} (first read of each file: {', '.join(a)} and "
+                f"{', '.join(b)}): list the files of every read in the same lane order")
+        else:
+            lane = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
+            where = f"lane {lane + 1}: " if lanes > 1 else ""
+            rep.warnings.append(
+                f"{where}the first reads of {short[first]} and {short[label]} have different "
+                f"names ({a[lane]} and {b[lane]}): check that the files belong together")
+
+
+def check_cell_barcodes(cfg, r2: list[str], rep: Report) -> None:
+    """10x: the whitelist against the first barcode reads, in both orientations."""
+    from .preprocessing.barcode import ORIENTATION_MIN_MATCH, count_orientations, read_whitelist
+
+    b = cfg.barcode
+    try:
+        whitelist = read_whitelist(cfg.whitelist, "10x")
+    except (OSError, ValueError, EOFError) as exc:
+        rep.errors.append(f"whitelist: {exc}")
+        return
+    widths = {len(w) for w in whitelist}
+    if len(widths) != 1:
+        rep.errors.append(f"whitelist barcodes have different lengths: {sorted(widths)}")
+        return
+    width = widths.pop()
+    read_len = _mode([len(s) for s in r2])[0]
+    if read_len < b.bc2_start + width:
+        rep.errors.append(f"R2 reads are {read_len} nt long, shorter than a {width}-nt "
+                          f"barcode from position {b.bc2_start}: is R2 the barcode read?")
+        return
+    found = count_orientations(r2, set(whitelist), b.bc2_start, width)
+    fwd, rev = found["forward"], found["reverse_complement"]
+    rates = f"{100 * fwd:.0f}% of reads match the whitelist as read, {100 * rev:.0f}% " \
+            f"reverse-complemented"
+    if b.orientation == "auto":
+        if max(fwd, rev) < ORIENTATION_MIN_MATCH:
+            rep.errors.append(
+                f"barcodes: {rates}: the whitelist does not fit these reads. Is it the list "
+                f"of this chemistry (10x scATAC: 737K-cratac-v1; Multiome ATAC: 737K-arc-v1), "
+                f"and is R2 the barcode read?")
+        else:
+            use = "reverse complement" if rev > fwd else "as read"
+            rep.notes.append(f"barcodes ({len(whitelist):,} in the whitelist): {rates}; "
+                             f"used {use}")
+    else:
+        mine, other = (rev, fwd) if b.orientation == "reverse_complement" else (fwd, rev)
+        if other > max(mine, ORIENTATION_MIN_MATCH):
+            rep.warnings.append(f"barcode.orientation is {b.orientation}, but {rates}: "
+                                f"remove the setting to let the run decide")
+        else:
+            rep.notes.append(f"barcodes ({len(whitelist):,} in the whitelist): {rates}; "
+                             f"barcode.orientation is {b.orientation}")
 
 
 def check_read_structure(cfg, r2: list[str], rep: Report) -> None:
@@ -389,8 +495,11 @@ def check_space(cfg, ids: set, rep: Report) -> None:
         return
     if "barcodes" not in ids:
         return
-    need = 3 * sum(Path(p).stat().st_size for p in (cfg.input.r1, cfg.input.r2, cfg.input.r3)
-                   if p and Path(p).is_file())
+    from .config import read_files
+
+    need = 3 * sum(Path(p).stat().st_size
+                   for read in (cfg.input.r1, cfg.input.r2, cfg.input.r3)
+                   for p in read_files(read) if Path(p).is_file())
     if need and free < need:
         rep.warnings.append(f"{_size(free)} free at {probe}; about {_size(need)} are needed "
                             f"for the filtered reads, the BAM and the fragment files")

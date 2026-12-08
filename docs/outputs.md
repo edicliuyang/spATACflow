@@ -32,7 +32,7 @@ Which files exist depends on where the run started: the Module 1 files need read
 | `fragment_stats.tsv` | per barcode: `read_pairs, unique_fragments, duplicate_rate, mito_read_pairs, mito_fraction, mean_fragment_length, nucleosome_free_fraction, mononucleosome_fraction` |
 | `barcode_counts.tsv` | per barcode: `unique_fragments, read_pairs` |
 | `saturation.tsv`, `saturation.json` | unique fragments, saturation and median fragments per spot at fractions of the sequencing depth; rows beyond the actual depth are extrapolated and marked |
-| `barcode_metrics.json`, `alignment_metrics.json`, `fragment_metrics.json` | counts of each step |
+| `barcode_metrics.json`, `alignment_metrics.json`, `fragment_metrics.json` | counts of each step. `barcode_metrics.json` of a 10x run also has `barcode_orientation` (`forward` or `reverse_complement`) and `barcode_orientation_check` (reads compared, share matching the whitelist each way, `auto` or `set`); with several lanes it has `lanes` |
 | `possorted_bam.bam` (+ `.bai`) | position-sorted alignments |
 
 ## Module 2: spatial

@@ -14,14 +14,26 @@ input:
   r1: /path/to/SAMPLE_S1_L001_R1_001.fastq.gz    # genomic read 1
   r2: /path/to/SAMPLE_S1_L001_R2_001.fastq.gz    # 16-nt barcode read
   r3: /path/to/SAMPLE_S1_L001_R3_001.fastq.gz    # genomic read 2
-  whitelist: /path/to/737K-cratac-v1.txt         # the 10x barcode whitelist
-  # or start from a fragment file made elsewhere (e.g. Cell Ranger ATAC):
-  # fragments: /path/to/outs/fragments.tsv.gz
+  # A sample sequenced on several lanes: one file per lane, in the same order for every read.
+  # r1: [SAMPLE_S1_L001_R1_001.fastq.gz, SAMPLE_S1_L002_R1_001.fastq.gz]
+  # r2: [SAMPLE_S1_L001_R2_001.fastq.gz, SAMPLE_S1_L002_R2_001.fastq.gz]
+  # r3: [SAMPLE_S1_L001_R3_001.fastq.gz, SAMPLE_S1_L002_R3_001.fastq.gz]
+  # The I1 files (sample index) are not used.
+  whitelist: /path/to/737K-cratac-v1.txt.gz      # the 10x barcode list of the chemistry, plain or .gz
+                                                 # (in Cell Ranger ATAC: lib/python/atac/barcodes/)
+  # or start from a fragment file made elsewhere:
+  # fragments: /path/to/fragments.tsv.gz
 
 reference:
   path: /path/to/references/hg38
 
-qc:
+# The barcode read is the whitelist sequence or its reverse complement, depending
+# on the sequencer.  auto (the default) decides from the first reads; barcodes
+# are written as they stand in the whitelist either way.
+barcode:
+  orientation: auto              # auto | forward | reverse_complement
+
+qc:                              # a barcode is kept as a cell when it passes all of these
   min_fragments: 1000
   min_tss: 4.0
   min_frip: 0.15

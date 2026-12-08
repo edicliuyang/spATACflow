@@ -37,10 +37,12 @@ from typing import Optional
 
 
 def write_plain_whitelist(src: Path, dst: Path) -> int:
-    """First column of a whitelist (CSV/TSV/plain), one barcode per line."""
+    """First column of a whitelist (CSV/TSV/plain, also .gz), one barcode per line."""
+    from spatacflow.utils.io import open_text
+
     dst.parent.mkdir(parents=True, exist_ok=True)
     n = 0
-    with open(src, "rt", newline="") as fin, open(dst, "wt", newline="\n") as fout:
+    with open_text(src) as fin, open(dst, "wt", newline="\n") as fout:
         for line in fin:
             if not line.strip():
                 continue

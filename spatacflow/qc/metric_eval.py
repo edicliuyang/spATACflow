@@ -53,6 +53,8 @@ def collect_metrics(outs: str | Path) -> dict:
         _put(m, "total_read_pairs", bc.get("total_reads"))
         _put(m, "valid_barcode_rate", bc.get("valid_barcode_fraction"))
         _put(m, "corrected_barcode_fraction", bc.get("corrected_fraction"))
+        if bc.get("platform") == "10x":              # known before any QC has run
+            m["array"] = False
         me = bc.get("me") or {}
         _put(m, "me_found_fraction", me.get("found_fraction"))
         _put(m, "suspected_missing_whitelist_blocks",
@@ -211,6 +213,11 @@ def format_value(value, unit: str) -> str:
 
 
 ARRAY_CATEGORIES = ("Spatial", "Image", "Artifacts")    # metrics that need an array of spots
+# Sequencing metrics of the DBiT read structure: the mosaic end in the barcode
+# read, and whitelist blocks that are channels of a chip.  A list of cell
+# barcodes is mostly unused by design.
+ARRAY_KEYS = ("me_found_fraction", "suspected_missing_whitelist_blocks",
+              "silent_whitelist_blocks")
 
 
 def evaluate(metrics: dict, registry: list[dict]) -> dict:
@@ -222,7 +229,7 @@ def evaluate(metrics: dict, registry: list[dict]) -> dict:
         value = metrics.get(key)
         entry = {"value": value, "display_name": name, "category": row.get("category", ""),
                  "unit": unit, "description": row.get("description", ""), "level": "OK"}
-        if no_array and entry["category"] in ARRAY_CATEGORIES:
+        if no_array and (entry["category"] in ARRAY_CATEGORIES or key in ARRAY_KEYS):
             entry.update(value=None, level="NA",
                          message=f"{name} does not apply to a library without an array.")
             alarms[key] = entry

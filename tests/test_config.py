@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from spatacflow.config import (CHEMISTRY_PRESETS, Config, build_config, load_config, prune,
-                               resolve_reference)
+                               read_files, resolve_reference)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -92,6 +92,49 @@ def test_paths_are_made_absolute(tmp_path, monkeypatch):
     assert paths.root == (tmp_path / "out").resolve()
     assert paths.fragments == paths.root / "outs" / "fragments.tsv.gz"
     assert paths.spot_qc == paths.root / "outs" / "qc" / "spot_qc.tsv"
+
+
+def test_a_read_is_one_file_or_one_file_per_lane(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    one = build_config({"input": {"r1": "a_R1.fq.gz", "r2": "a_R2.fq.gz"}}).input
+    assert one.r1 == str((tmp_path / "a_R1.fq.gz").resolve())
+    lanes = build_config({"chemistry": "10x_atac", "input": {
+        "r1": ["L1_R1.fq.gz", "L2_R1.fq.gz"], "r2": ["L1_R2.fq.gz", "L2_R2.fq.gz"],
+        "r3": ["L1_R3.fq.gz", "L2_R3.fq.gz"]}})
+    assert lanes.input.r1 == [str((tmp_path / n).resolve()) for n in ("L1_R1.fq.gz", "L2_R1.fq.gz")]
+    assert read_files(lanes.input.r3) == lanes.input.r3
+    assert read_files(one.r1) == [one.r1] and read_files(None) == []
+    # a list of one file is that file: the run and its records are the same either way
+    assert build_config({"input": {"r1": ["a_R1.fq.gz"], "r2": "a_R2.fq.gz"}}).input.r1 == one.r1
+    assert build_config({"input": {"r1": [], "r2": []}}).input.r1 is None
+    # the lists survive the resolved configuration a run directory keeps
+    path = tmp_path / "config.resolved.yaml"
+    path.write_text(lanes.to_yaml())
+    assert load_config(path).input.model_dump() == lanes.input.model_dump()
+
+
+@pytest.mark.parametrize("reads", [
+    {"r1": ["a", "b"], "r2": "c"},
+    {"r1": ["a", "b"], "r2": ["c", "d"], "r3": ["e"]},
+])
+def test_every_read_needs_a_file_for_every_lane(reads):
+    with pytest.raises(ValueError, match="same number of FASTQ files"):
+        build_config({"chemistry": "10x_atac", "input": reads})
+
+
+def test_other_inputs_stay_single_files():
+    with pytest.raises(ValueError):
+        build_config({"input": {"image": ["a.tif", "b.tif"]}})
+    with pytest.raises(ValueError, match="file names only"):
+        build_config({"input": {"r1": ["a", 3], "r2": ["c", "d"]}})
+
+
+def test_orientation_of_the_barcode_read():
+    assert build_config().barcode.orientation == "auto"
+    cfg = build_config({"chemistry": "10x_atac", "barcode": {"orientation": "reverse_complement"}})
+    assert cfg.barcode.orientation == "reverse_complement"
+    with pytest.raises(ValueError):
+        build_config({"barcode": {"orientation": "backwards"}})
 
 
 def test_digest_follows_only_the_named_sections():

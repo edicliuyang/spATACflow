@@ -46,13 +46,15 @@ ChemistryOpt = Annotated[Optional[str], typer.Option(
 ReferenceOpt = Annotated[Optional[str], typer.Option(
     "--reference", "-r", help="Reference directory made by `spatacflow mkref`, or the name of "
     "one inside $SPATACFLOW_REFERENCES.", rich_help_panel=P_CFG)]
-R1Opt = Annotated[Optional[Path], typer.Option("--r1", help="Read 1 FASTQ (genomic).",
-                                               rich_help_panel=P_IN)]
-R2Opt = Annotated[Optional[Path], typer.Option(
-    "--r2", help="Read 2 FASTQ (DBiT: barcodes + genomic tail; 10x: barcodes).",
+R1Opt = Annotated[Optional[list[Path]], typer.Option(
+    "--r1", help="Read 1 FASTQ (genomic). Repeat the option for several lanes.",
     rich_help_panel=P_IN)]
-R3Opt = Annotated[Optional[Path], typer.Option("--r3", help="Read 3 FASTQ (10x: genomic).",
-                                               rich_help_panel=P_IN)]
+R2Opt = Annotated[Optional[list[Path]], typer.Option(
+    "--r2", help="Read 2 FASTQ (DBiT: barcodes + genomic tail; 10x: barcodes). "
+    "Repeat for several lanes, in the same order.", rich_help_panel=P_IN)]
+R3Opt = Annotated[Optional[list[Path]], typer.Option(
+    "--r3", help="Read 3 FASTQ (10x: genomic). Repeat for several lanes, in the same order.",
+    rich_help_panel=P_IN)]
 ImageOpt = Annotated[Optional[Path], typer.Option("--image", help="Tissue image.",
                                                   rich_help_panel=P_IN)]
 WhitelistOpt = Annotated[Optional[Path], typer.Option(
@@ -120,7 +122,12 @@ def make_config(config: Optional[Path] = None, sets: Optional[list[str]] = None,
     """The validated configuration of an invocation, and where its base came from."""
     from .config import build_config, load_config, prune
 
-    over: dict = {"input": {k: (str(v) if v is not None else None) for k, v in inputs.items()
+    def text(value):
+        if isinstance(value, (list, tuple)):          # a read given once per lane
+            return [str(v) for v in value] or None
+        return str(value) if value is not None else None
+
+    over: dict = {"input": {k: text(v) for k, v in inputs.items()
                             if k not in ("sample_id", "chemistry", "threads")},
                   "sample_id": inputs.get("sample_id"), "chemistry": inputs.get("chemistry"),
                   "reference": _reference(reference),

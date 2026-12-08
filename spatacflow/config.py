@@ -38,10 +38,19 @@ def _abs(path: Optional[str]) -> Optional[str]:
     return str(Path(os.path.expandvars(str(path))).expanduser().resolve())
 
 
+def read_files(value) -> list[str]:
+    """The FASTQ files of one read as a list (a read may have one file per lane)."""
+    if not value:
+        return []
+    return [value] if isinstance(value, (str, Path)) else list(value)
+
+
 class InputConfig(_Section):
-    r1: Optional[str] = None                 # genomic read 1
-    r2: Optional[str] = None                 # DBiT: barcodes + genomic tail; 10x: barcode read
-    r3: Optional[str] = None                 # 10x only: genomic read 2
+    # A read is one FASTQ file or a list of them, one per lane; the lanes are
+    # listed in the same order for every read.
+    r1: Optional[Union[str, list[str]]] = None   # genomic read 1
+    r2: Optional[Union[str, list[str]]] = None   # DBiT: barcodes + genomic tail; 10x: barcode read
+    r3: Optional[Union[str, list[str]]] = None   # 10x only: genomic read 2
     image: Optional[str] = None              # tissue image (TIFF/PNG/JPG)
     whitelist: Optional[str] = None          # default: the chemistry's bundled whitelist
     layout: Optional[str] = None             # explicit layout: barcode,row,col[,x_um,y_um]
@@ -51,8 +60,24 @@ class InputConfig(_Section):
 
     @field_validator("*", mode="before")
     @classmethod
-    def _paths(cls, v):
+    def _paths(cls, v, info):
+        if isinstance(v, (list, tuple)) and info.field_name in ("r1", "r2", "r3"):
+            files = [_abs(p) for p in v if isinstance(p, (str, Path)) and str(p).strip()]
+            if len(files) != len(v):
+                raise ValueError("a list of FASTQ files must hold file names only")
+            # one file stays a plain path, so a run reads the same either way
+            return files[0] if len(files) == 1 else (files or None)
         return _abs(v) if isinstance(v, (str, Path)) else v
+
+    @model_validator(mode="after")
+    def _same_lanes(self):
+        counts = {name: len(read_files(getattr(self, name))) for name in ("r1", "r2", "r3")}
+        given = {name: n for name, n in counts.items() if n}
+        if len(set(given.values())) > 1:
+            listed = ", ".join(f"{name}: {n}" for name, n in given.items())
+            raise ValueError(f"every read needs the same number of FASTQ files, one per lane "
+                             f"({listed})")
+        return self
 
 
 class ReferenceConfig(_Section):
@@ -87,6 +112,11 @@ class BarcodeConfig(_Section):
     # auto is the default since 1.0 (benchmarks/genomic_start.py): cutting at 117,
     # as 0.6.0 did, leaves 10 nt of mosaic end on the read that is aligned.
     genomic_start: Union[int, Literal["auto"]] = "auto"
+    # 10x only: the barcode read is the whitelist sequence (forward) or its
+    # reverse complement, depending on the sequencer.  auto compares the first
+    # reads with the whitelist both ways.  DBiT barcodes are part of read 2 and
+    # have one orientation.
+    orientation: Literal["auto", "forward", "reverse_complement"] = "auto"
     max_mismatch: int = Field(1, ge=0, le=1)
     min_posterior: float = Field(0.90, gt=0.0, le=1.0)
     me_sequence: str = ME_SEQUENCE

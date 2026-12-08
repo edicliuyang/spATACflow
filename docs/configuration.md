@@ -19,9 +19,9 @@ Unknown keys and values out of range are errors that name the setting; nothing i
 | Section | Contents |
 |---|---|
 | `sample_id`, `chemistry` | name shown in the report; `dbit_atac` or `10x_atac` |
-| `input` | `r1`, `r2` (`r3` for 10x), `image`, `whitelist`, `layout`, or the later starting points `fragments`, `positions`, `peaks` |
+| `input` | `r1`, `r2` (`r3` for 10x), each one FASTQ file or a list with one file per lane; `image`, `whitelist`, `layout`, or the later starting points `fragments`, `positions`, `peaks` |
 | `reference` | `path` of a directory made by `spatacflow mkref`, or single files: `fasta`, `chromap_index`, `gtf`, `tss`, `genes`, `chrom_sizes`, `blacklist`, `peaks`, `motifs`, `genome_size` |
-| `barcode` | positions of the two barcode blocks in read 2, start of the genomic part (`genomic_start: auto`), correction limits |
+| `barcode` | positions of the two barcode blocks in read 2, start of the genomic part (`genomic_start: auto`), correction limits; for 10x the `orientation` of the barcode read |
 | `geometry` | `rows`, `columns`, `spot_width_um`, `pitch_um` |
 | `alignment` | `min_mapq`, `tn5_shift`, `retain_duplicate_counts`, `max_insert_size` |
 | `spatial` | image `orientation`, `registration` (mode, model, landmark file), tissue-call thresholds, `nuclei`, manual `overrides` |
@@ -39,6 +39,16 @@ Unknown keys and values out of range are errors that name the setting; nothing i
 | `input.fragments` and `input.positions` | Modules 1 and 2 are skipped; tissue calls come from the table |
 | `input.image` | Module 2 runs; without an image and without `positions` no spot is called off tissue |
 | `input.peaks` | no peak calling; this peak set is used |
+
+A sample sequenced on several lanes is given as lists, with the lanes in the same order for every read. On the command line the option is repeated (`--r1 L001_R1.fastq.gz --r1 L002_R1.fastq.gz`).
+
+```yaml
+input:
+  r1: [S1_L001_R1.fastq.gz, S1_L002_R1.fastq.gz]
+  r2: [S1_L001_R2.fastq.gz, S1_L002_R2.fastq.gz]
+```
+
+The lanes are read one after the other. A lane whose files hold different numbers of reads stops the run and is named, and the check before the run reports lanes that are listed in a different order for one of the reads.
 
 ## The array
 
@@ -108,7 +118,22 @@ Changing one of these settings redoes the repair only. `--no-lane-repair` switch
 
 ## 10x mode
 
-`chemistry: 10x_atac` is a preset without an array. The stages `layout`, `tissue`, `nuclei`, `tissue_fragments` and `artifact` do not run; barcodes are cells and domains are clusters. Metrics that describe an array are reported as not applicable, and the report shows the Overview and Analysis tabs only. This mode has been tested from a fragment file, not yet from reads.
+`chemistry: 10x_atac` is a preset without an array. The stages `layout`, `tissue`, `nuclei`, `tissue_fragments` and `artifact` do not run; barcodes are cells and domains are clusters. Metrics that describe an array or the channel barcodes of a chip are reported as not applicable, and the report shows the Overview and Analysis tabs only.
+
+From reads, a 10x run needs three reads and the barcode list of the chemistry ([`configs/10x_atac.yaml`](../configs/10x_atac.yaml)):
+
+| Setting | Contents |
+|---|---|
+| `input.r1`, `input.r3` | the two genomic reads |
+| `input.r2` | the 16-nt barcode read. The `I1` files (sample index) are not used |
+| `input.whitelist` | the barcode list of the chemistry, plain or `.gz`. For 10x scATAC it is `737K-cratac-v1.txt`, which comes with Cell Ranger ATAC (`lib/python/atac/barcodes/`) |
+| `barcode.orientation` | `auto` (default), `forward` or `reverse_complement` |
+
+The barcode read is an index read. Depending on the sequencer it holds the barcode as it stands in the list or its reverse complement. With `auto`, the first 200,000 barcode reads are compared with the list both ways and the orientation that matches is used; `barcode_metrics.json` records the choice and both match rates. Barcodes are written as they stand in the list in either case, without a `-1` suffix. If neither orientation matches 20% of the reads, the list does not fit the reads and the run stops; setting the orientation by hand runs it anyway.
+
+- Cells are the barcodes that pass the QC thresholds (`qc.min_fragments`, `min_tss`, `min_frip`). There is no cell calling from the barcode-rank curve.
+- The correction table for a list of 737,000 barcodes takes about a minute to build and about 6 GB of memory (measured on a simulated sample).
+- This mode has been run from a fragment file and from 10x-style reads derived from a simulated sample, not yet from reads of a 10x instrument.
 
 ## Reference directory
 

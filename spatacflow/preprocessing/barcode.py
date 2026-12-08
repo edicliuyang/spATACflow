@@ -10,6 +10,15 @@ DBiT-seq (--platform dbit):
 10x Chromium scATAC (--platform 10x):
     barcode = R2[bc2_start : bc2_start + bc2_len]  (R2 is the barcode read)
     R1 and R3 are the genomic reads.
+    The barcode read is an index read: depending on the sequencer it holds the
+    whitelist sequence or its reverse complement.  --barcode-orientation auto
+    (the default) compares the first reads with the whitelist both ways and
+    uses the orientation that matches; barcodes are always written as they
+    stand in the whitelist.
+
+Lanes: --r1, --r2 and --r3 each take one file or several, one per lane and in
+the same lane order.  The lanes are read one after the other and each is
+checked to hold the same number of records in all its files.
 
 Correction: an observed block is replaced by the whitelist block within one
 substitution of it (--max-mismatch 1).  A block that is within one substitution
@@ -48,14 +57,17 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from spatacflow.preprocessing.trimming import ME_REVCOMP, ME_SEQUENCE, locate_me, trim_3p
-from spatacflow.utils.io import open_fastq_read, open_fastq_write
+from spatacflow.preprocessing.trimming import (ME_REVCOMP, ME_SEQUENCE, locate_me, revcomp,
+                                               trim_3p)
+from spatacflow.utils.io import open_fastq_read, open_fastq_write, open_text
 
 ALPHABET = "ACGT"
 
 CHUNK_SIZE = 50_000             # read pairs per worker task
 ME_SAMPLE_CHUNKS = 8            # chunks in which the ME is located when the start is fixed
 UNMATCHED_PER_CHUNK = 100       # most frequent unmatched blocks kept per chunk
+ORIENTATION_SAMPLE = 200_000    # barcode reads compared with the whitelist both ways (10x)
+ORIENTATION_MIN_MATCH = 0.20    # below this in both orientations the whitelist does not fit
 
 # Set once per worker process by _init_worker().
 _W = {}
@@ -174,6 +186,7 @@ def process_chunk(task):
     min_tail = W["min_genomic_length"]
     trim3 = W["trim_3p"]
     adapter3 = W["adapter_3p"]
+    flip = W.get("bc_revcomp", False)          # 10x: the read is the reverse complement
     locate = auto or (sample_me and me is not None and platform == "dbit")
 
     if platform == "10x":
@@ -195,6 +208,8 @@ def process_chunk(task):
 
         obs2 = r2_seq[bc2_start:bc2_start + bc2_len]
         qual2 = r2_qual[bc2_start:bc2_start + bc2_len]
+        if flip:
+            obs2, qual2 = revcomp(obs2), qual2[::-1]
         c2, amb_res2 = resolve(obs2, qual2, map2, amb2)
 
         if platform == "10x":
@@ -304,8 +319,12 @@ def process_chunk(task):
 
 # ── reader ────────────────────────────────────────────────────────────────────
 
-def iter_chunks(fin_r2, fin_r1, chunk_size, fin_r3=None, me_sample_chunks=ME_SAMPLE_CHUNKS):
-    """Yield (locate_me_here, records) tasks; raises when the files disagree in length."""
+def iter_chunks(fin_r2, fin_r1, chunk_size, fin_r3=None, me_sample_chunks=ME_SAMPLE_CHUNKS,
+                where=""):
+    """Yield (locate_me_here, records) tasks; raises when the files disagree in length.
+
+    `where` names the lane in the error messages when there are several.
+    """
     chunk = []
     read_count = 0
     n_chunks = 0
@@ -313,10 +332,14 @@ def iter_chunks(fin_r2, fin_r1, chunk_size, fin_r3=None, me_sample_chunks=ME_SAM
         r2_h = fin_r2.readline()
         r1_h = fin_r1.readline()
         if not r2_h and not r1_h:
+            if fin_r3 is not None and fin_r3.readline():
+                raise RuntimeError(
+                    f"R3 holds more records than R1/R2{where} (after read {read_count}). "
+                    "Check that R1, R2 and R3 come from the same sequencing run.")
             break
         if bool(r2_h) != bool(r1_h):
             raise RuntimeError(
-                f"R1/R2 record count mismatch at read {read_count + 1}: "
+                f"R1/R2 record count mismatch at read {read_count + 1}{where}: "
                 f"{'R2' if not r2_h else 'R1'} ended first. "
                 "Check that R1 and R2 come from the same sequencing run.")
 
@@ -329,7 +352,7 @@ def iter_chunks(fin_r2, fin_r1, chunk_size, fin_r3=None, me_sample_chunks=ME_SAM
             r3_h = fin_r3.readline()
             if not r3_h:
                 raise RuntimeError(
-                    f"R3 ended before R1/R2 at read {read_count + 1}. "
+                    f"R3 ended before R1/R2 at read {read_count + 1}{where}. "
                     "Check that R1, R2 and R3 come from the same sequencing run.")
             r3_record = r3_h + fin_r3.readline() + fin_r3.readline() + fin_r3.readline()
         else:
@@ -345,9 +368,72 @@ def iter_chunks(fin_r2, fin_r1, chunk_size, fin_r3=None, me_sample_chunks=ME_SAM
         yield (n_chunks < me_sample_chunks, chunk)
 
 
+def iter_lanes(lanes, chunk_size, opened: list):
+    """The tasks of every lane in turn.
+
+    lanes: [(r2, r1, r3 or None), ...].  A lane's files are opened when its turn
+    comes and closed when it is read; `opened` holds the handles of the lane
+    being read, for the caller to close if the run stops half way.  The ME is
+    located in the first chunks of the first lane only.
+    """
+    for n, (r2, r1, r3) in enumerate(lanes):
+        opened[:] = [open_fastq_read(r2), open_fastq_read(r1),
+                     open_fastq_read(r3) if r3 else None]
+        where = f" in lane {n + 1} ({Path(r1).name})" if len(lanes) > 1 else ""
+        yield from iter_chunks(opened[0], opened[1], chunk_size, fin_r3=opened[2],
+                               me_sample_chunks=ME_SAMPLE_CHUNKS if n == 0 else 0, where=where)
+        handles, opened[:] = list(opened), []
+        for fh in handles:
+            if fh is not None:
+                fh.close()                    # raises when decompression failed
+
+
+def count_orientations(sequences, whitelist: set, start: int, length: int) -> dict:
+    """How many barcode reads are in the whitelist, read both ways.
+
+    Returns {"reads_sampled", "forward", "reverse_complement"}; the last two are
+    the fractions of reads whose barcode window is a whitelist entry as read and
+    after reverse complementing.  A random 16-mer is in a list of 737,000 once
+    in 6,000 times, so the two numbers differ by orders of magnitude.
+    """
+    total = forward = reverse = 0
+    for seq in sequences:
+        window = seq[start:start + length]
+        total += 1
+        if window in whitelist:
+            forward += 1
+        if revcomp(window) in whitelist:
+            reverse += 1
+    return {"reads_sampled": total,
+            "forward": round(forward / total, 6) if total else 0.0,
+            "reverse_complement": round(reverse / total, 6) if total else 0.0}
+
+
+def barcode_orientation(r2_path, whitelist: set, start: int, length: int,
+                        n: int = ORIENTATION_SAMPLE) -> dict:
+    """count_orientations() of the first n records of a barcode FASTQ."""
+    def first_reads(fh):
+        for _ in range(n):
+            if not fh.readline():
+                return
+            yield fh.readline().rstrip("\r\n")
+            fh.readline()
+            fh.readline()
+
+    fh = open_fastq_read(r2_path, buffering=1024 * 1024)
+    try:
+        return count_orientations(first_reads(fh), whitelist, start, length)
+    finally:
+        try:
+            fh.close()
+        except RuntimeError:                  # closed before the end of the file
+            pass
+
+
 def read_whitelist(path, platform: str) -> list[str]:
+    """Barcodes of a whitelist file (plain or .gz; first column, a -1 suffix is dropped)."""
     out = []
-    with open(path, "rt") as f:
+    with open_text(path) as f:
         for line in f:
             s = line.strip().split(",")[0].split("\t")[0].replace(" ", "").replace("\r", "")
             if not s or s.lower() in ("barcode", "barcodes"):
@@ -387,11 +473,17 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--platform", default="dbit", choices=("dbit", "10x"))
-    ap.add_argument("--r1", required=True, help="R1 FASTQ (plain or .gz)")
-    ap.add_argument("--r2", required=True,
+    ap.add_argument("--r1", required=True, nargs="+",
+                    help="R1 FASTQ (plain or .gz); several files are lanes, read in this order")
+    ap.add_argument("--r2", required=True, nargs="+",
                     help="R2 FASTQ: barcodes + genomic tail (DBiT) or barcode read (10x)")
-    ap.add_argument("--r3", default=None, help="R3 FASTQ, second genomic read (10x)")
-    ap.add_argument("--whitelist", required=True)
+    ap.add_argument("--r3", default=None, nargs="+",
+                    help="R3 FASTQ, second genomic read (10x)")
+    ap.add_argument("--whitelist", required=True, help="barcode whitelist (plain or .gz)")
+    ap.add_argument("--barcode-orientation", default="auto",
+                    choices=("auto", "forward", "reverse_complement"),
+                    help="10x: the barcode read is the whitelist sequence or its reverse "
+                         "complement; auto decides from the first reads")
     ap.add_argument("--out-r1", required=True, help="R1 reads with a valid barcode")
     ap.add_argument("--out-r2", required=True,
                     help="genomic read 2: the R2 tail (DBiT) or filtered R3 (10x)")
@@ -423,6 +515,13 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     platform = args.platform
+    r3_files = list(args.r3 or []) if platform == "10x" else []
+    if len(args.r1) != len(args.r2) or (r3_files and len(r3_files) != len(args.r1)):
+        ap.error(f"--r1, --r2 and --r3 need the same number of files, one per lane "
+                 f"({len(args.r1)}, {len(args.r2)}"
+                 + (f", {len(r3_files)})" if r3_files else ")"))
+    lanes = [(r2, r1, r3_files[i] if r3_files else None)
+             for i, (r2, r1) in enumerate(zip(args.r2, args.r1))]
     if platform == "10x":
         if not args.r3:
             ap.error("--r3 is required with --platform 10x")
@@ -453,7 +552,7 @@ def main(argv=None):
             print(f"[barcode] whitelist barcodes are {lengths.pop()} nt, not {bc2_len}; "
                   f"using the whitelist length", file=sys.stderr)
             bc2_len = len(wl_list[0])
-        map2, amb2 = build_unique_map(wl_set, args.max_mismatch)
+        map2 = amb2 = None            # built below, once the orientation is known
         map1, amb1 = {}, {}
         bc2_set, bc1_set = wl_set, set()
     else:
@@ -468,9 +567,42 @@ def main(argv=None):
         map2, amb2 = build_unique_map(bc2_set, args.max_mismatch)
         map1, amb1 = build_unique_map(bc1_set, args.max_mismatch)
 
+    orientation = None
+    orientation_check = None
     if platform == "10x":
+        # Which way round the barcode read is: decided on the first reads.
+        orientation_check = barcode_orientation(args.r2[0], wl_set, bc2_start, bc2_len)
+        fwd, rev = orientation_check["forward"], orientation_check["reverse_complement"]
+        orientation_check["mode"] = "auto" if args.barcode_orientation == "auto" else "set"
+        if args.barcode_orientation == "auto":
+            orientation = "reverse_complement" if rev > fwd else "forward"
+            if orientation_check["reads_sampled"] and max(fwd, rev) < ORIENTATION_MIN_MATCH:
+                print(
+                    f"[barcode][error] of the first {orientation_check['reads_sampled']:,} "
+                    f"barcode reads, {fwd:.1%} are in the whitelist as read and {rev:.1%} "
+                    f"reverse-complemented: the whitelist does not fit these reads.\n"
+                    f"  - is it the list of this chemistry (10x scATAC: 737K-cratac-v1; "
+                    f"Multiome ATAC: 737K-arc-v1)?\n"
+                    f"  - is R2 the {bc2_len}-nt barcode read, and R1 / R3 the genomic reads?\n"
+                    f"Set barcode.orientation to forward or reverse_complement to run anyway.",
+                    file=sys.stderr)
+                return 3
+        else:
+            orientation = args.barcode_orientation
+            other = fwd if orientation == "reverse_complement" else rev
+            mine = rev if orientation == "reverse_complement" else fwd
+            if other > max(mine, ORIENTATION_MIN_MATCH):
+                print(f"[barcode] warning: barcode orientation is set to {orientation} "
+                      f"({mine:.1%} of the first reads match the whitelist), but the other "
+                      f"orientation matches {other:.1%}", file=sys.stderr)
         print(f"[barcode] 10x: barcode = R2[{bc2_start}:{bc2_start + bc2_len}], "
               f"genomic reads R1 + R3, whitelist {len(wl_list):,}", file=sys.stderr)
+        print(f"[barcode] barcode read: {orientation.replace('_', ' ')} "
+              f"({orientation_check['mode']}; first {orientation_check['reads_sampled']:,} "
+              f"reads: {fwd:.1%} match as read, {rev:.1%} reverse-complemented)",
+              file=sys.stderr)
+        # every barcode and its one-mismatch neighbours: about 50 entries per barcode
+        map2, amb2 = build_unique_map(wl_set, args.max_mismatch)
     else:
         where = ("right after the ME (located per read)" if genomic_auto
                  else f"R2[{genomic_start}:]")
@@ -489,7 +621,10 @@ def main(argv=None):
         "min_genomic_length": args.min_genomic_length if platform == "dbit" or args.trim_adapter_3p
         else 1,
         "trim_3p": args.trim_adapter_3p, "adapter_3p": ME_REVCOMP,
+        "bc_revcomp": orientation == "reverse_complement",
     }
+    if len(lanes) > 1:
+        print(f"[barcode] {len(lanes)} lanes, read in the order given", file=sys.stderr)
 
     totals = dict.fromkeys(COUNTER_KEYS, 0)
     per_bc = {}
@@ -497,9 +632,7 @@ def main(argv=None):
     me_offsets = Counter()
 
     compress_threads = max(1, min(4, args.threads // 3))
-    fin_r2 = open_fastq_read(args.r2)
-    fin_r1 = open_fastq_read(args.r1)
-    fin_r3 = open_fastq_read(args.r3) if platform == "10x" else None
+    opened: list = []                 # the input handles of the lane being read
     fout_r1 = open_fastq_write(args.out_r1, compress_threads)
     fout_r2 = open_fastq_write(args.out_r2, compress_threads)
     fout_cb = open_fastq_write(args.out_barcodes, compress_threads)
@@ -508,8 +641,7 @@ def main(argv=None):
         with multiprocessing.Pool(processes=max(1, args.threads), initializer=_init_worker,
                                   initargs=(settings,)) as pool:
             for r1_lines, cb_lines, geno_lines, stats in pool.imap(
-                    process_chunk, iter_chunks(fin_r2, fin_r1, CHUNK_SIZE, fin_r3=fin_r3),
-                    chunksize=1):
+                    process_chunk, iter_lanes(lanes, CHUNK_SIZE, opened), chunksize=1):
                 fout_r1.writelines(r1_lines)
                 fout_cb.writelines(cb_lines)
                 fout_r2.writelines(geno_lines)
@@ -528,7 +660,7 @@ def main(argv=None):
                 me_offsets.update(stats["me_offsets"])
         ok = True
     finally:
-        for fh in (fin_r2, fin_r1, fin_r3, fout_r1, fout_r2, fout_cb):
+        for fh in (*opened, fout_r1, fout_r2, fout_cb):
             if fh is None:
                 continue
             try:
@@ -543,24 +675,29 @@ def main(argv=None):
 
     # ── per-block read counts and unmatched blocks ───────────────────────────
     block2, block1 = Counter(), Counter()
-    for bc, (e, co, _am) in per_bc.items():
-        block2[bc[:bc2_len]] += e + co
-        if platform == "dbit":
-            block1[bc[bc2_len:]] += e + co
-    for b in bc2_set:
-        block2.setdefault(b, 0)
-    for b in bc1_set:
-        block1.setdefault(b, 0)
-    unmatched_rows = unmatched_table(unmatched2, block2, "BC2" if platform == "dbit" else "barcode")
+    suspects, silent2, silent1 = [], [], []
     if platform == "dbit":
+        for bc, (e, co, _am) in per_bc.items():
+            block2[bc[:bc2_len]] += e + co
+            block1[bc[bc2_len:]] += e + co
+        for b in bc2_set:
+            block2.setdefault(b, 0)
+        for b in bc1_set:
+            block1.setdefault(b, 0)
+        unmatched_rows = unmatched_table(unmatched2, block2, "BC2")
         unmatched_rows += unmatched_table(unmatched1, block1, "BC1")
-    # A frequent unmatched block next to a whitelist block that is (almost) never
-    # seen means the whitelist names a barcode the chip does not carry.
-    suspects = [r for r in unmatched_rows
-                if r["relative_to_median_block"] is not None
-                and r["relative_to_median_block"] >= 0.25]
-    silent2 = sorted(b for b, n in block2.items() if n == 0)
-    silent1 = sorted(b for b, n in block1.items() if n == 0)
+        # A frequent unmatched block next to a whitelist block that is (almost) never
+        # seen means the whitelist names a barcode the chip does not carry.
+        suspects = [r for r in unmatched_rows
+                    if r["relative_to_median_block"] is not None
+                    and r["relative_to_median_block"] >= 0.25]
+        silent2 = sorted(b for b, n in block2.items() if n == 0)
+        silent1 = sorted(b for b, n in block1.items() if n == 0)
+    else:
+        # A list of cell barcodes is mostly unused and has no typical barcode, so
+        # the two channel checks do not apply; the frequent unmatched sequences
+        # are still listed.
+        unmatched_rows = unmatched_table(unmatched2, Counter(), "barcode")
 
     print(f"[barcode] read pairs            {total:,}", file=sys.stderr)
     print(f"[barcode] with a valid barcode  {kept:,} ({valid_fraction:.2%})", file=sys.stderr)
@@ -649,6 +786,11 @@ def main(argv=None):
             "unmatched_blocks": unmatched_rows[:50],
             "suspected_missing_whitelist_blocks": suspects,
         }
+        if platform == "10x":
+            metrics["barcode_orientation"] = orientation
+            metrics["barcode_orientation_check"] = orientation_check
+        if len(lanes) > 1:
+            metrics["lanes"] = len(lanes)
         out_path = Path(args.out_metrics)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(metrics, indent=2) + "\n")

@@ -35,6 +35,8 @@ File names that mean the same thing are unchanged: `fragments.tsv.gz`, `fragment
 
 ## New in 1.0
 
+- A read can be given as several FASTQ files, one per lane.
+- 10x libraries: the orientation of the barcode read is found from the first reads, and the barcode list can be gzipped.
 - Sequencing saturation and per-barcode correction and fragment statistics.
 - Per-spot QC metrics and non-exclusive flags, with thresholds that can be changed without repeating earlier stages.
 - Stripe, segment and local-outlier detection; exact fragment sharing as a candidate leakage signal; contamination score per spot.

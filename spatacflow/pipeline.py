@@ -103,7 +103,12 @@ def fragments_path(cfg, paths) -> Path:
 
 
 def _existing(*candidates) -> list:
-    return [Path(p) for p in candidates if p]
+    """The paths that are set; a read given as several files counts every one."""
+    out: list = []
+    for p in candidates:
+        if p:
+            out += [Path(q) for q in p] if isinstance(p, (list, tuple)) else [Path(p)]
+    return out
 
 
 def spot_table(cfg, paths):
@@ -208,9 +213,12 @@ def _barcode_step(ctx: StageContext, report_dir: Path) -> None:
     cfg, paths, b = ctx.cfg, ctx.paths, ctx.cfg.barcode
     if not cfg.whitelist:
         raise StageError("no barcode whitelist: set input.whitelist")
+    from .config import read_files
+
     r1, r2, bc = _filtered_reads(paths)
     report_dir.mkdir(parents=True, exist_ok=True)
-    args = ["--platform", cfg.platform, "--r1", cfg.input.r1, "--r2", cfg.input.r2,
+    args = ["--platform", cfg.platform, "--r1", *read_files(cfg.input.r1),
+            "--r2", *read_files(cfg.input.r2),
             "--whitelist", cfg.whitelist, "--out-r1", r1, "--out-r2", r2, "--out-barcodes", bc,
             "--bc2-start", b.bc2_start, "--bc2-len", b.bc2_len,
             "--max-mismatch", b.max_mismatch, "--min-posterior", b.min_posterior,
@@ -221,7 +229,7 @@ def _barcode_step(ctx: StageContext, report_dir: Path) -> None:
     if cfg.platform == "10x":
         if not cfg.input.r3:
             raise StageError("10x chemistry needs input.r3 (the second genomic read)")
-        args += ["--r3", cfg.input.r3]
+        args += ["--r3", *read_files(cfg.input.r3), "--barcode-orientation", b.orientation]
     else:
         args += ["--bc1-start", b.bc1_start, "--bc1-len", b.bc1_len,
                  "--genomic-start", b.genomic_start, "--me-sequence", b.me_sequence,
@@ -921,6 +929,19 @@ def _dump(section) -> dict:
     return section.model_dump(mode="json")
 
 
+def _barcode_params(cfg) -> dict:
+    """The barcode settings the `barcodes` stage depends on.
+
+    The orientation of the barcode read is a setting of the 10x chemistry; it is
+    left out for the others, so their stage records are what they were before
+    the setting existed and no finished run is redone.
+    """
+    out = _dump(cfg.barcode)
+    if cfg.platform != "10x":
+        out.pop("orientation", None)
+    return out
+
+
 def define(cfg, options: Optional[Options] = None) -> dict:
     """Every stage this configuration can run, by id (not yet ordered)."""
     options = options or Options()
@@ -942,7 +963,7 @@ def define(cfg, options: Optional[Options] = None) -> dict:
         add(Stage("barcodes", "barcode extraction and correction", st_barcodes,
                   inputs=_existing(cfg.input.r1, cfg.input.r2, cfg.input.r3, cfg.whitelist),
                   outputs=[paths.outs / "barcode_metrics.json", paths.outs / "barcode_stats.tsv"],
-                  params={"barcode": _dump(cfg.barcode), "chemistry": cfg.chemistry},
+                  params={"barcode": _barcode_params(cfg), "chemistry": cfg.chemistry},
                   group="count"))
         add(Stage("align", "alignment (chromap)", st_align,
                   inputs=_existing(ref.fasta, ref.chromap_index, cfg.whitelist),

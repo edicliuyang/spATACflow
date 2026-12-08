@@ -89,6 +89,8 @@ spatacflow run --fragments fragments.tsv.gz --positions tissue_positions.csv \
 spatacflow run --config configs/10x_atac.yaml
 ```
 
+A read sequenced on several lanes is given as a list of files (`r1: [L001_R1.fastq.gz, L002_R1.fastq.gz]`), with the lanes in the same order for every read. For 10x libraries the run finds out from the first reads whether the barcode read is reverse-complemented ([docs/configuration.md](docs/configuration.md#10x-mode)).
+
 Any setting can be given on the command line as `--set section.key=value`. Settings are layered: chemistry preset, then the configuration file, then command-line options. Without `--config`, a command started on an existing run directory uses the settings that run was last started with (`<outdir>/config.resolved.yaml`).
 
 ## Working with a run
@@ -167,11 +169,12 @@ spatacflow aggregate --samples samples.csv --outdir results/joint \
 
 ## What has been tested
 
-- `python -m pytest tests` runs 267 tests in a few minutes, including complete runs of simulated samples through the command line (`-m "not slow"` for the unit tests only).
+- `python -m pytest tests` runs 306 tests in a few minutes, including complete runs of simulated samples through the command line (`-m "not slow"` for the unit tests only).
 - Complete runs were checked against simulated truth: from reads and from fragments, with and without an image (cropped, and registered by landmarks with rotation), in 10x mode from a fragment file, and four samples through `aggregate`.
 - One real 50 × 50 DBiT sample was run from its fragment file through Modules 3 to 6, and through lane repair.
 - Lane repair was compared with simulated truth for failed, weak and partly failed lanes (`benchmarks/lane_repair_accuracy.py`).
-- Not yet exercised: 10x mode from reads, tissue detection on real microscopy images (the detection code is that of version 0.6.0; its new options were tested on synthetic images), StarDist and Cellpose nuclei segmentation, and the Docker image.
+- 10x mode was run from reads on 10x-style FASTQs derived from a simulated sample: two lanes, a reverse-complemented barcode read and a list of 737,000 barcodes. 99.9% of the simulated fragments came back.
+- Not yet exercised: 10x mode on reads of a 10x instrument, tissue detection on real microscopy images (the detection code is that of version 0.6.0; its new options were tested on synthetic images), StarDist and Cellpose nuclei segmentation, and the Docker image.
 - The artifact thresholds and the alert levels in `spatacflow/qc/metrics_registry.csv` are starting values calibrated on simulations.
 
 `benchmarks/` holds the scripts behind the method choices and the manuscript figures ([benchmarks/README.md](benchmarks/README.md)).

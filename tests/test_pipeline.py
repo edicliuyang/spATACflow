@@ -57,6 +57,45 @@ def test_10x_has_no_array_stages(tmp_path):
                    "tracks", "metrics", "report"]
 
 
+def test_the_barcode_stage_depends_on_every_lane(tmp_path):
+    lanes = {"r1": ["L1_R1.fq.gz", "L2_R1.fq.gz"], "r2": ["L1_R2.fq.gz", "L2_R2.fq.gz"],
+             "r3": ["L1_R3.fq.gz", "L2_R3.fq.gz"], "whitelist": "wl.txt.gz"}
+    cfg = cfg_for(tmp_path, chemistry="10x_atac", input=lanes)
+    assert ids(cfg)[:3] == ["barcodes", "align", "fragments"]
+    stage = {s.id: s for s in pipeline.build(cfg)}["barcodes"]
+    assert [p.name for p in stage.inputs] == lanes["r1"] + lanes["r2"] + lanes["r3"] + ["wl.txt.gz"]
+    # one lane reads the same whether it is written as a file or as a list of one
+    single = {k: v[:1] if isinstance(v, list) else v for k, v in lanes.items()}
+    plain = {k: v[0] if isinstance(v, list) else v for k, v in lanes.items()}
+    a, b = (cfg_for(tmp_path, chemistry="10x_atac", input=i) for i in (single, plain))
+    assert {s.id: s for s in pipeline.build(a)}["barcodes"].inputs == \
+        {s.id: s for s in pipeline.build(b)}["barcodes"].inputs
+
+
+def test_barcode_orientation_is_a_setting_of_10x_runs_only(tmp_path):
+    reads = {"r1": "R1.fq.gz", "r2": "R2.fq.gz"}
+
+    def params(**sections):
+        cfg = cfg_for(tmp_path, **sections)
+        return {s.id: s for s in pipeline.build(cfg)}["barcodes"].params
+
+    # A DBiT run: exactly the settings its record held before the orientation
+    # setting existed, so a finished run is not started again from the reads.
+    dbit = params(input=reads)
+    assert dbit == {"chemistry": "dbit_atac", "barcode": {
+        "bc1_start": 70, "bc1_end": 78, "bc2_start": 32, "bc2_end": 40, "genomic_start": "auto",
+        "max_mismatch": 1, "min_posterior": 0.9, "me_sequence": "AGATGTGTATAAGAGACAG",
+        "me_search_window": 6, "me_max_mismatch": 2, "me_expected_start": None,
+        "on_missing_me": "fixed", "min_genomic_length": 20, "trim_adapter_3p": False}}
+    assert params(input=reads, barcode={"orientation": "forward"}) == dbit
+    # a 10x run reads its barcodes again when the orientation is changed
+    tenx = dict(reads, r3="R3.fq.gz", whitelist="wl.txt")
+    auto = params(chemistry="10x_atac", input=tenx)
+    assert auto["barcode"]["orientation"] == "auto"
+    assert params(chemistry="10x_atac", input=tenx,
+                  barcode={"orientation": "reverse_complement"}) != auto
+
+
 def test_artifact_stage_follows_its_switches(tmp_path):
     off = {"detect_channels": False, "detect_stripes": False, "detect_leakage": False}
     cfg = cfg_for(tmp_path, input={"fragments": "f.tsv.gz"}, artifact=off)

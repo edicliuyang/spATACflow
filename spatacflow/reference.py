@@ -206,12 +206,17 @@ def mkref(outdir: str | Path, *, genome: str, fasta: str | Path | None = None,
                         f"`{chromap}` is not on PATH: install chromap (conda install -c bioconda "
                         "chromap) or use --no-index to build the reference without an index")
                 log("building the chromap index (this takes a while for a mammalian genome)")
+                # Written under another name and renamed when chromap has finished: a job
+                # that is killed half way must not leave a file that looks like an index.
+                partial = out / "chromap_index.partial"
                 with open(out / "chromap_index.log", "wb") as fh:
-                    rc = subprocess.run([chromap, "-i", "-r", str(fasta), "-o", str(index)],
+                    rc = subprocess.run([chromap, "-i", "-r", str(fasta), "-o", str(partial)],
                                         stdout=fh, stderr=subprocess.STDOUT).returncode
-                if rc != 0 or not index.exists():
+                if rc != 0 or not partial.exists():
+                    partial.unlink(missing_ok=True)
                     raise RuntimeError(f"chromap index failed (exit code {rc}); "
                                        f"see {out / 'chromap_index.log'}")
+                partial.replace(index)
             files["chromap_index"] = "chromap_index"
         else:
             notes.append("no chromap index (--no-index): alignment needs one")

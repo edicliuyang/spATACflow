@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "A modular, end-to-end spatial ATAC-seq workflow: reads to fragments, spatial QC, artifact detection, domains and an interactive report."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "The spATACflow authors" }]
 keywords = ["spatial ATAC-seq", "DBiT-seq", "chromatin accessibility", "bioinformatics"]
 classifiers = [

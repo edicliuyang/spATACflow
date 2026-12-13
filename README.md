@@ -171,11 +171,19 @@ spatacflow aggregate --samples samples.csv --outdir results/joint \
 
 - `python -m pytest tests` runs 306 tests in a few minutes, including complete runs of simulated samples through the command line (`-m "not slow"` for the unit tests only).
 - Complete runs were checked against simulated truth: from reads and from fragments, with and without an image (cropped, and registered by landmarks with rotation), in 10x mode from a fragment file, and four samples through `aggregate`.
-- One real 50 × 50 DBiT sample was run from its fragment file through Modules 3 to 6, and through lane repair.
+- Real DBiT data: five public DBiT spatial ATAC-seq samples were run from their sequencer FASTQs through every module, each with the authors' tissue image. They cover mouse embryo E11 and E13, mouse P21 brain and human tonsil (GEO GSM5238385, GSM6204624, GSM5238386, GSM6043256, GSM5238388); 20–50 µm channels; 50 × 50 and 100 × 100 arrays. Four of the images are brightfield and one is fluorescence. For four of the samples, the fragments were compared with the authors' published fragment files.
+- Tissue detection on these real images:
+  - The default registration (`cropped`) misplaced the array on all five, with a median spot error of 46–128 spot pitches. `cropped` assumes that the image is the array. In four of the images the array covers only 19–74% of the image width. The fifth image is the array but mirrored.
+  - Registration by landmarks on the four corner spots (`landmarks`) placed the grid to within 0.01 pitch. Against the authors' tissue calls it gave a Dice of 0.92–0.97 on the three embryos and 91% agreement on the tonsil.
+  - On the fluorescence image (P21 brain), tissue detection did not separate tissue from background. The authors' tissue calls were supplied with `--overrides`.
+  - For real images, register by landmarks unless the image is cropped exactly to the array. Check `spatial/grid_overlay.png` before going on.
+- One real 50 × 50 sample was also run through lane repair.
 - Lane repair was compared with simulated truth for failed, weak and partly failed lanes (`benchmarks/lane_repair_accuracy.py`).
-- 10x mode was run from reads on 10x-style FASTQs derived from a simulated sample: two lanes, a reverse-complemented barcode read and a list of 737,000 barcodes. 99.9% of the simulated fragments came back.
-- Not yet exercised: 10x mode on reads of a 10x instrument, tissue detection on real microscopy images (the detection code is that of version 0.6.0; its new options were tested on synthetic images), StarDist and Cellpose nuclei segmentation, and the Docker image.
-- The artifact thresholds and the alert levels in `spatacflow/qc/metrics_registry.csv` are starting values calibrated on simulations.
+- 10x mode was run from reads:
+  - on 10x-style FASTQs derived from a simulated sample (two lanes, a reverse-complemented barcode read and a list of 737,000 barcodes), 99.9% of the simulated fragments came back;
+  - on the FASTQs of two 10x Genomics instrument runs (PBMC 1k and 5k, Next GEM v1.1), compared with Cell Ranger ATAC 2.0, the fragment Jaccard index was 0.965 over all barcodes for both.
+- Not yet exercised: StarDist and Cellpose nuclei segmentation, and the Docker image.
+- The artifact thresholds and the alert levels in `spatacflow/qc/metrics_registry.csv` are starting values calibrated on simulations. The real samples above were run with these defaults.
 
 `benchmarks/` holds the scripts behind the method choices and the manuscript figures ([benchmarks/README.md](benchmarks/README.md)).
 

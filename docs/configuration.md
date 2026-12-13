@@ -63,7 +63,7 @@ The array is described by the whitelist or by a layout file.
 
 `spatial.registration.mode`:
 
-- `cropped` (default): the image is cropped to the array, so the array corners are the image corners.
+- `cropped` (default): the image is cropped to the array, so the array corners are the image corners. Use this mode only when that is exactly true. On the five published DBiT images tested, it misplaced the array on all five: four images extended beyond the array, and one was mirrored.
 - `landmarks`: a CSV of points whose array position and pixel position are both known, `row,col,x_px,y_px[,anchor]` (see [`examples/landmarks.csv`](../examples/landmarks.csv)): fiducials, channel crossings, or the corners of the array. Rows and columns may be fractional; `anchor` is `center` (default, the centre of that spot) or `corner` (its top-left corner). Three or more landmarks fit an affine transform, two or more a similarity (`spatial.registration.model`).
 - `auto`: the channel pattern is looked for in the image (periodic stripes at the channel pitch along both axes). When no convincing grid is found, the image is treated as cropped and that is recorded. This mode has not been validated on real images. Tissue outlines alone do not fix the position of the array, so nothing is registered from the tissue.
 
@@ -133,7 +133,7 @@ The barcode read is an index read. Depending on the sequencer it holds the barco
 
 - Cells are the barcodes that pass the QC thresholds (`qc.min_fragments`, `min_tss`, `min_frip`). There is no cell calling from the barcode-rank curve.
 - The correction table for a list of 737,000 barcodes takes about a minute to build and about 6 GB of memory (measured on a simulated sample).
-- This mode has been run from a fragment file and from 10x-style reads derived from a simulated sample, not yet from reads of a 10x instrument.
+- This mode has been run from a fragment file, from 10x-style reads derived from a simulated sample, and from the FASTQs of two 10x Genomics instrument runs (PBMC 1k and 5k, Next GEM v1.1). For the instrument runs, fragments matched Cell Ranger ATAC 2.0 with a fragment Jaccard of 0.965 over all barcodes.
 
 ## Reference directory
 
